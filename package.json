@@ -1,7 +1,7 @@
 {
   "name": "bnbu-course-helper",
-  "version": "0.1.0",
-  "description": "BNBU_Course_Helper · BNBU 选课助手，多课程规划、离线演练与 MIS 逐项核对",
+  "version": "0.1.1",
+  "description": "BNBU_Course_Helper · BNBU 选课助手，多课程规划、选课历史与 MIS 个人课表",
   "author": "guangyu17",
   "license": "Apache-2.0",
   "private": true,

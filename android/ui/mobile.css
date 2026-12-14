@@ -1,0 +1,126 @@
+html,body,#root{height:100%;overflow:hidden}
+:root{font-family:Roboto,"Noto Sans CJK SC",sans-serif; -webkit-tap-highlight-color:transparent}
+button{touch-action:manipulation}
+header{height:auto;flex-wrap:wrap;gap:3px;padding:7px 14px 0}
+.brand{margin:0;gap:8px;font-size:16px}
+.brand img{display:block}
+.clock{padding:0 2px;gap:6px}
+.clock span{display:none}
+.clock b{font:600 14px monospace;letter-spacing:.2px}
+nav{width:100%;height:44px;order:3;display:grid;grid-template-columns:repeat(3,1fr);gap:0}
+nav button{padding:0;gap:5px;font-size:14px}
+nav .current:after{inset:auto 14px -1px}
+.page{background:#f6f9ff;padding:18px 14px 30px}
+.heading{margin-bottom:16px;align-items:flex-start;gap:12px}
+h1{font-size:23px}
+h2{font-size:17px;gap:7px}
+.heading p{margin-top:5px;font-size:13px}
+.heading>.row{gap:7px;flex-wrap:wrap}
+.heading button{padding:0 10px;gap:5px;font-size:13px;height:36px}
+.panel{background:white;box-shadow:0 3px 9px #18356305;border-radius:15px}
+.columns,.stack{gap:14px}
+.columns,.columns.reverse{grid-template-columns:minmax(0,1fr)}
+.pad{padding:16px}
+.section-head{flex-wrap:wrap;padding:13px 15px;gap:5px 10px;min-height:54px}
+.section-head>.muted{font-size:13px;margin-left:auto}
+.head-actions:empty{display:none}
+.head-actions{flex-wrap:wrap}
+.empty{min-height:0;padding:24px 10px;gap:8px}
+.empty h2{font-size:19px}
+.empty p{font-size:13px}
+.empty .row{flex-wrap:wrap;justify-content:center;margin-top:9px}
+.empty button{padding:0 13px;height:42px}
+.empty button.text{height:auto;padding:7px 0}
+.paper{margin:0 0 4px;transform:scale(.84)}
+.week-pill{overflow-wrap:anywhere;flex-wrap:wrap}
+.option{padding:13px 0;justify-content:flex-end;flex-wrap:wrap}
+.option .grow{min-width:100%}
+.option .small{width:36px;height:33px}
+.order .small{height:34px}
+.summary,.receipt{padding:13px}
+.receipt{flex-wrap:wrap}
+.timer{font-size:25px}
+.stack-tight,.auto{gap:12px}
+.auto .wide,.cred strong{white-space:normal}
+.cred strong{overflow-wrap:anywhere}
+dialog{margin:auto;max-height:94%;overflow:auto;overscroll-behavior:contain;padding:17px}
+dialog .row.end{flex-wrap:wrap}
+.slot-row{gap:6px;flex-wrap:wrap}
+.slot-row input[type=time]{flex:1;min-width:94px}
+.slot-row input[aria-label=教室]{width:calc(100% - 42px)}
+input:not([type=checkbox]),textarea,select{font-size:15px}
+.check{min-height:32px}
+input[type=checkbox]{width:18px;height:18px}
+.banner{padding:7px 12px;flex:none;font-size:13px;justify-content:space-between}
+.banner span,.banner b{overflow-wrap:anywhere}
+.address{font:13px/1.4 monospace;color:#415675;min-height:34px;padding:0 14px;background:var(--soft)}
+.address span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.address .text{align-self:center;font:600 13px/1.4 sans-serif;min-height:32px}
+.tools{padding:2px 6px;gap:0;justify-content:space-between}
+.tools .icon{width:clamp(33px,11vw,42px);height:40px}
+.tools select{margin:0;max-width:132px;flex:1;padding:5px 3px;font-size:13px}
+.host{display:none}
+.browser-help{padding:5px 12px;font-size:12px;white-space:normal;line-height:1.45}
+.browser-help:not(.warning){display:none}
+.side-top{padding:7px 12px}
+.side-top>.row{display:none}
+.side-body,.side-bottom{padding:10px 14px;gap:10px;min-height:0}
+.side-body{overscroll-behavior:contain}
+.side .switch button{height:34px}
+.side .check{font-size:14px}
+.side-body select{overflow:hidden;text-overflow:ellipsis}
+.side .search{min-width:0}
+.side .search input{min-width:0}
+.browser{min-height:0}
+.school{position:relative}
+@media(max-width:720px){
+  .browser{height:52%}
+  .login-page~.school:not(.web-expanded) .browser{height:61%}
+  .school.web-expanded .browser{height:100%}
+  .school.web-expanded .side{display:none}
+}
+@media(min-width:721px){
+  .columns,.columns.reverse{grid-template-columns:minmax(0,1fr) minmax(280px,36%)}
+  .columns.reverse{grid-template-columns:minmax(280px,36%) minmax(0,1fr)}
+  .school{grid-template-columns:minmax(0,1fr) minmax(304px,38%)}
+  .brand{font-size:17px}
+  .clock span{display:inline}
+  .tools .icon{width:43px}
+}
+@media(max-width:355px){
+  .brand img{width:24px;height:24px}
+  .brand{font-size:15px}
+  header{padding-inline:8px}
+  .page{padding-inline:10px}
+  nav button{font-size:13px}
+  .tools .icon{width:31px}
+  .heading button{padding-inline:8px}
+  .empty button{padding-inline:9px}
+}
+@media(max-height:500px){
+  header{padding:0 6px}
+  header .brand,header .spacer,header .clock{display:none}
+  nav{height:37px}
+  .address{min-height:28px}
+  .address .text{min-height:28px}
+  .tools .icon{height:35px}
+  .side-top{padding:4px 8px}
+  .side .switch button{height:28px}
+  .side-bottom{padding:4px 10px}
+  .login-page~.school:not(.web-expanded) .browser{height:100%}
+  .login-page~.school .side{display:none}
+  .school:has(.search input:focus) .browser{display:none}
+}
+@media(min-width:580px) and (orientation:landscape){
+  .school{display:grid;grid-template-columns:minmax(0,1fr) minmax(266px,40%);overflow:hidden}
+  .school .browser,.login-page~.school:not(.web-expanded) .browser{height:auto}
+  .school .side,.login-page~.school .side{display:flex;border-top:0;border-left:1px solid var(--line)}
+  .school.web-expanded{grid-template-columns:1fr}
+  .school.web-expanded .side,.login-page~.school.web-expanded .side{display:none}
+  .tools .icon{width:clamp(31px,5.6vw,43px)}
+  .mobile-only{display:inline-flex}
+  .school:has(.search input:focus) .browser{display:flex}
+}
+.auto-banner~.school{display:flex;flex-direction:column}
+.auto-banner~.school .browser{flex:1}
+.auto-banner~.school .side,.auto-banner~.school .mobile-only{display:none}

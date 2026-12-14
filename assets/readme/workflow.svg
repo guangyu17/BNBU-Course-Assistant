@@ -1,13 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="370" viewBox="0 0 1200 370" role="img" aria-labelledby="wf-title wf-desc">
-  <title id="wf-title">BNBU_Course_Helper 四步执行闭环与三层隔离边界</title>
-  <desc id="wf-desc">从课程方案与离线演练、教务服务器校时与提前登录预热、首轮真实点击与原表单多路直发，到待核验冻结与 MIS 已选清单比对的四步流程，以及本机界面、离线 Worker 与独立 school 会话分区的三层安全边界。</desc>
+  <title id="wf-title">BNBU_Course_Helper 桌面端选课与课表核验流程</title>
+  <desc id="wf-desc">从课程方案与课表预览、教务服务器校时与提前登录预热、首轮真实点击与原表单多路直发，到待核验冻结与 MIS 已选清单比对的四步流程，以及本机方案、选课历史与独立学校会话的分工。</desc>
 
   <rect x="1" y="1" width="1198" height="368" rx="22" fill="#F7F9FE" stroke="#DFE7F4" stroke-width="2"/>
 
   <!-- Header -->
-  <text x="44" y="48" fill="#10214A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="26" font-weight="800">工作原理与安全边界</text>
+  <text x="44" y="48" fill="#10214A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="26" font-weight="800">桌面端操作流程</text>
   <rect x="920" y="22" width="236" height="34" rx="8" fill="#EDF3FF" stroke="#BDD1FF" stroke-width="1.2"/>
-  <text x="1038" y="45" text-anchor="middle" fill="#2053C5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="17" font-weight="700">结果不明即冻结 · 零盲发</text>
+  <text x="1038" y="45" text-anchor="middle" fill="#2053C5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="17" font-weight="700">结果待核验时暂停重试</text>
 
   <!-- Four Stage Cards -->
   <!-- Stage 1 -->
@@ -15,12 +15,12 @@
     <rect x="0" y="0" width="260" height="202" rx="15" fill="#FFFFFF" stroke="#DFE7F4" stroke-width="1.5"/>
     <rect x="18" y="18" width="44" height="30" rx="8" fill="#F1F6FF"/>
     <text x="40" y="39" text-anchor="middle" fill="#245AF2" font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace" font-size="18" font-weight="700">01</text>
-    <text x="72" y="40" fill="#10214A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="21" font-weight="700">方案与演练</text>
+    <text x="72" y="40" fill="#10214A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="21" font-weight="700">方案与预览</text>
     <text x="18" y="80" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">导入 CSV 或直接读取</text>
     <text x="18" y="106" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">MIS 页面课程，同课号</text>
     <text x="18" y="132" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">归组主备选并排查时间</text>
-    <text x="18" y="158" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">冲突，离线演练换班。</text>
-    <text x="18" y="186" fill="#586A86" font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace" font-size="15">Web Worker · 本地零联网</text>
+    <text x="18" y="158" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">冲突，预览备选班次。</text>
+    <text x="18" y="186" fill="#586A86" font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace" font-size="15">选后预览 · 不提交</text>
   </g>
 
   <!-- Connector 1 -> 2 -->
@@ -63,15 +63,15 @@
     <rect x="0" y="0" width="260" height="202" rx="15" fill="#FFFFFF" stroke="#DFE7F4" stroke-width="1.5"/>
     <rect x="18" y="18" width="44" height="30" rx="8" fill="#E6F8F0"/>
     <text x="40" y="39" text-anchor="middle" fill="#087557" font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace" font-size="18" font-weight="700">04</text>
-    <text x="72" y="40" fill="#10214A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="21" font-weight="700">冻结与核验</text>
-    <text x="18" y="80" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">点击前先持久化待核验</text>
-    <text x="18" y="106" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">标记，通信不明即停手；</text>
-    <text x="18" y="132" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">结束后在内置 MIS 比对</text>
-    <text x="18" y="158" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">学校正式已选清单。</text>
-    <text x="18" y="186" fill="#087557" font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace" font-size="15">实时同步前端状态标记</text>
+    <text x="72" y="40" fill="#10214A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="21" font-weight="700">课表与核验</text>
+    <text x="18" y="80" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">点击前保存待核验</text>
+    <text x="18" y="106" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">标记，结束后刷新课表。</text>
+    <text x="18" y="132" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">未确认的班次，回到</text>
+    <text x="18" y="158" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">学校已选清单核对。</text>
+    <text x="18" y="186" fill="#087557" font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace" font-size="15">成功 · 失败 · 待核验</text>
   </g>
 
   <!-- Bottom Security / Environment Boundary Bar -->
   <rect x="44" y="298" width="1112" height="48" rx="12" fill="#FFFFFF" stroke="#D4E0F2" stroke-width="1.5"/>
-  <text x="600" y="329" text-anchor="middle" fill="#10214A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18" font-weight="600">三环境物理隔离：本机方案存储　|　独立离线演练 Worker　|　隔离世界（World 1008）驱动 MIS 原站，密码不进渲染层</text>
+  <text x="600" y="329" text-anchor="middle" fill="#10214A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18" font-weight="600">方案与选课历史保存在本机　|　选后预览不改动提交顺序　|　实际课表取自 MIS 个人课表</text>
 </svg>

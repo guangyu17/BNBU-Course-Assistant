@@ -1,13 +1,14 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, Check, ChevronRight, ClipboardCheck, Copy, Globe, Home, ListPlus,
-  LocateFixed, LockKeyhole, LogOut, MousePointerClick, RefreshCw, RotateCcw, Search, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronRight, ClipboardCheck, Copy, Globe, Home, ListPlus,
+  LocateFixed, LockKeyhole, LogOut, Maximize2, Minimize2, MousePointerClick, RefreshCw, RotateCcw, Search, TriangleAlert } from 'lucide-react'
 import { blankCourse, identity, normalize, type Course, type Space, type Workspace } from './model.ts'
 import type { Info, Issue, PortalState, Ready, Site } from './desktop.d.ts'
 import { include, queue } from './plan.ts'
 import { markName, markTone } from './Plan.tsx'
+import type { RecordsState } from './useRecords.ts'
 
 const bridge = window.desktop
-const sites = { mis: 'MIS 选课', notice: '教务通知', timetable: '学校课表' }
+const sites = { mis: 'MIS 选课', mine: '个人课表', notice: '教务通知', timetable: '全校课表' }
 const errors: Record<Issue,string> = {
   held: '这个班次已经操作过。请在集中核验中查看记录，勿重复提交。',
   invalid: '请先在方案中补全课号和班次，或从当前课程表重新读取。',
@@ -20,11 +21,11 @@ const errors: Record<Issue,string> = {
   changed: '页面、班次或有效时间已变化，请重新定位。',
 }
 const display = (c: Info) => [c.code || (c.misId ? 'ID '+c.misId : '缺课号'), c.section ? c.section+' 班' : '未列班次'].join(' · ')
-type Props = { space: Space; marks: Workspace['marks']; save: (s: Space)=>boolean;
+type Props = { space: Space; marks: Workspace['marks']; save: (s: Space)=>boolean; records: RecordsState;
   mark: (marks: Workspace['marks'])=>boolean; setBusy: (b:boolean)=>void; back: ()=>void }
 type Tab = 'plan'|'verify'|'read'
 
-export function School({space, marks, save, mark, setBusy, back}: Props) {
+export function School({space, marks, save, mark, setBusy, back, records}: Props) {
   const view = useRef<HTMLDivElement>(null)
   const [portal, state] = useState<PortalState>({ site:'mis', host:'', loading:true, error:'', back:false, forward:false })
   const [tab, setTab] = useState<Tab>('plan')
@@ -38,6 +39,7 @@ export function School({space, marks, save, mark, setBusy, back}: Props) {
   const [checked, check] = useState<string[]>([])
   const [matches, compare] = useState<string[]|null>(null)
   const [search, filter] = useState('')
+  const [expandWeb, setExpandWeb] = useState(false)
   const gate = useRef(false)
   const session = useRef(0)
   const groups = queue(space,marks)
@@ -45,7 +47,7 @@ export function School({space, marks, save, mark, setBusy, back}: Props) {
   const target = options.find(c=>c.id===selected) ?? options[0]
   const pending = space.courses.filter(c=>marks[c.id]==='pending').length
   const done = space.courses.filter(c=>marks[c.id]==='done').length
-  const live = !!bridge && portal.site==='mis' && !portal.loading && !portal.error
+  const live = !!bridge && portal.site==='mis' && !portal.loading && !portal.error && !records.signing
   const showList = items.filter(c=>normalize([c.code,c.title,c.section,c.misId].join(' ')).includes(normalize(search)))
 
   useLayoutEffect(()=>{
@@ -118,7 +120,15 @@ export function School({space, marks, save, mark, setBusy, back}: Props) {
           compare(found.map(c=>c.id))
           note('只表示本页出现了该班次。请确认左侧是已选清单，再逐项标记。')
         } else {
-          list(result.rows.map(row=>({...blankCourse(),...row})))
+          // For previews, only attach times to the exact classes already read by MIS.
+          const schedule = await bridge!.readTimetable('catalog').catch(()=>null)
+          if (revision !== session.current) return
+          const byClass = new Map(schedule?.status==='ok' ? schedule.courses.filter(c=>c.code && c.section)
+            .map(c=>[JSON.stringify([normalize(c.code),normalize(c.section)]),c]) : [])
+          list(result.rows.map(row=>{
+            const timing = byClass.get(JSON.stringify([normalize(row.code),normalize(row.section)]))
+            return {...blankCourse(),...row,slots:timing?.slots ?? [],teacher:timing?.teacher ?? ''}
+          }))
           filter('')
           check([])
           setTab('read')
@@ -138,6 +148,7 @@ export function School({space, marks, save, mark, setBusy, back}: Props) {
     try {
       const status = await bridge!.submit(ready.ticket,auto)
       if (session.current !== revision) return
+      records.outcome(target.id, status)
       if (status in errors) { mark(marks); note(errors[status as Issue]); return }
       const hint = status==='confirmed' ? '已点击同班次确认。' : status==='manual' ? '请在左侧亲自核对弹窗。' :
         status==='clicked' ? '已点击选课，请检查是否还需确认。' : '请在左侧核对处理结果。'
@@ -169,7 +180,7 @@ export function School({space, marks, save, mark, setBusy, back}: Props) {
   const copy = async (s:string)=>{
     try { await navigator.clipboard.writeText(s); note('已复制 '+s) } catch { note('请手动复制：'+s) }
   }
-  return <main className="school">
+  return <main className={'school' + (expandWeb ? ' web-expanded' : '')}>
     <div className="browser">
       <div className="tools row">
         <button title="后退" className="icon" disabled={working||!!pending||!portal.back} onClick={()=>navigate('back')}><ArrowLeft/></button>
@@ -180,12 +191,18 @@ export function School({space, marks, save, mark, setBusy, back}: Props) {
         <select aria-label="学校网站" disabled={working} value={portal.site} onChange={e=>navigate(e.target.value as Site)}>
           {Object.entries(sites).map(([id,name])=><option key={id} value={id}>{name}</option>)}
         </select>
+        {bridge && bridge.versions.platform!=='android' && <button className="chip" disabled={!!ready||records.disabled||portal.loading}
+          onClick={()=>records.read(portal.site==='mine'?'visible':'mis')}><CalendarDays/>{records.reading?'读取中':'读取课表'}</button>}
+        <button title={expandWeb ? '恢复分屏' : '放大网页'} aria-label={expandWeb ? '恢复分屏' : '放大网页'}
+          className="icon mobile-only" onClick={()=>setExpandWeb(v=>!v)}>
+          {expandWeb ? <Minimize2/> : <Maximize2/>}
+        </button>
         <button title="清除学校会话" className="icon" onClick={()=>navigate('clear')} disabled={working}><LogOut/></button>
       </div>
       <div className="view" ref={view}>
-        {!bridge && <div className="empty"><Globe/><h2>请使用桌面版打开学校网页</h2><p>浏览器预览仅支持课程规划和本机演练。</p></div>}
+        {!bridge && <div className="empty"><Globe/><h2>请使用客户端打开学校网页</h2><p>浏览器预览仅支持课程规划和课表预览。</p></div>}
       </div>
-      <div className={'browser-help '+(portal.error?'warning':'')}>{portal.error||'登录后依次打开 Course Registration → Course Selection → Select Course / Item。'}</div>
+      <div className={'browser-help '+(portal.error?'warning':'')}>{portal.error||(portal.site==='mine'?'在个人课表页选择学期，查询后点击「读取课表」。':'登录后依次打开 Course Registration → Course Selection → Select Course / Item。')}</div>
     </div>
     <aside className="side">
       <div className="side-top">
@@ -195,6 +212,7 @@ export function School({space, marks, save, mark, setBusy, back}: Props) {
       </div>
       <div className="side-body" key={tab}>
         {message && <div className="hint" role="status">{message}</div>}
+        {!working && !ready && records.book.entries.length>0 && <button className="text" onClick={()=>records.open('actual')}>查看实际课表与记录<ChevronRight/></button>}
         {tab==='plan' && <>
           <strong>1　登录并打开课程表</strong>
           <p>在左侧打开要选的类别。已有方案可直接定位，没准备方案可多选导入。</p>

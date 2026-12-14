@@ -1,9 +1,11 @@
 const { WebContentsView, session } = require('electron')
 
 const { selectionController } = require('./selection.cjs')
+const { readTimetablePage } = require('./timetable.cjs')
 
 const sites = {
   mis: 'https://mis.bnbu.edu.cn/mis/login.jsp',
+  mine: 'https://mis.bnbu.edu.cn/mis/student/tts/timetable.do',
   notice: 'https://ar.bnbu.edu.cn/current_students/course_registration/Course_Selection.htm',
   timetable: 'https://ecm.bnbu.edu.cn/index.html',
 }
@@ -28,6 +30,47 @@ module.exports = function createPortal(win) {
   let bounds = null
   const views = new Map()
   let clearing = false
+  let timetableReader
+  async function readTimetable(source) {
+    if (clearing || timetableReader) return { status:'busy' }
+    const catalog = source === 'catalog'
+    const visible = bounds && (catalog && current === 'mis' || source === 'visible' && current === 'mine') && views.get(current)
+    if (catalog && !visible) return {status:'unrecognized'}
+    const reader = visible || new WebContentsView({ webPreferences: {
+      session: browser, nodeIntegration: false, sandbox: true,
+      contextIsolation: true, webSecurity: true, devTools: false, backgroundThrottling:false,
+    } })
+    const wc = reader.webContents
+    const code = '(' + readTimetablePage.toString() + ')(' + catalog + ')'
+    let timeout
+    try {
+      if (!visible) {
+        timetableReader = reader
+        reader.setBounds({ x:0, y:0, width:1280, height:960 })
+        wc.setWindowOpenHandler(() => ({action:'deny'}))
+        const check = event => { if (!allowed(event.url) || new URL(event.url).origin !== SCHOOL) event.preventDefault() }
+        wc.on('will-navigate', check)
+        wc.on('will-redirect', check)
+        timeout = setTimeout(() => { if (!wc.isDestroyed()) wc.close() }, 15000)
+        await wc.loadURL(sites.mine, { extraHeaders: 'Cache-Control: no-cache\n' })
+      }
+      if (!wc.getURL().startsWith(SCHOOL + '/')) return {status:'login'}
+      const read = () => wc.executeJavaScriptInIsolatedWorld(1009, [{ code }])
+      let result = await read()
+      if (!catalog && result.status === 'unrecognized') {
+        await new Promise(resolve => setTimeout(resolve, 800))
+        result = await read()
+      }
+      return result
+    } catch { return {status:'network'} }
+    finally {
+      clearTimeout(timeout)
+      if (!visible) {
+        if (!wc.isDestroyed()) wc.close()
+        timetableReader = undefined
+      }
+    }
+  }
 
   // While a scheduled run is active, a system alert box from the school page is read and
   // dismissed so its text can be matched against the class just clicked. Confirm boxes, and
@@ -128,6 +171,7 @@ module.exports = function createPortal(win) {
     const url = contents?.getURL()
     win.webContents.send('portal:state', {
       site: current,
+      loginPage: current === 'mis' && url?.split(/[;?#]/, 1)[0] === sites.mis,
       host: new URL(url && allowed(url) ? url : sites[current]).hostname,
       loading: !!contents?.isLoadingMainFrame(),
       back: !!contents?.navigationHistory.canGoBack(),
@@ -200,6 +244,7 @@ module.exports = function createPortal(win) {
     }
   }
   function dispose() {
+    timetableReader?.webContents.close()
     tearAll()
     for (const view of views.values()) {
       win.contentView.removeChildView(view)
@@ -208,6 +253,7 @@ module.exports = function createPortal(win) {
     views.clear()
   }
   win.once('closed', () => {
+    timetableReader?.webContents.close()
     tearAll()
     for (const view of views.values()) {
       if (!view.webContents.isDestroyed()) view.webContents.close()
@@ -215,6 +261,10 @@ module.exports = function createPortal(win) {
   })
   return {
     selection,
+    readTimetable,
+    atLogin() {
+      return current === 'mis' && views.get('mis')?.webContents.getURL().split(/[;?#]/, 1)[0] === sites.mis
+    },
     // Borrows extra MIS pages for a parallel run. `count` is the number of pages the run wants;
     // they are reused between runs and closed when the app closes.
     spares,

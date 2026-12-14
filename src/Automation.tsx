@@ -38,7 +38,8 @@ const bridge = () => window.desktop
 
 // The setup a student does while practising: account, opening time, and the switches that
 // decide what the run may do unattended. Everything here is local to this device.
-export function AutomationPanel({ space, marks, config, save, reminder, now, phase, left, log, onArm, onStop, onSignIn, clearLog }: {
+type AccountSaved = (account: string, previousAccount: string) => void
+export function AutomationPanel({ space, marks, config, save, reminder, now, phase, left, log, onArm, onStop, onSignIn, onAccountSaved, clearLog }: {
   space: Space
   marks: Workspace['marks']
   config: AutoConfig
@@ -51,6 +52,7 @@ export function AutomationPanel({ space, marks, config, save, reminder, now, pha
   onArm: () => void
   onStop: () => void
   onSignIn: () => void
+  onAccountSaved: AccountSaved
   clearLog: () => void
 }) {
   const [vault, setVault] = useState<{ available: boolean; account: string; locked: boolean } | null>(null)
@@ -66,6 +68,7 @@ export function AutomationPanel({ space, marks, config, save, reminder, now, pha
 
   const armed = phase === 'armed'
   const running = phase === 'running'
+  const earlyLogin = config.retries <= 1 && !(config.race.enabled && config.race.rounds > 1)
   const past = config.at !== null && config.at <= now
   const presets = [nextSlotPreset(now, '09:00'), nextSlotPreset(now, '13:00')]
 
@@ -77,9 +80,8 @@ export function AutomationPanel({ space, marks, config, save, reminder, now, pha
       </span>
     </div>
     <p className="muted">
-      {config.race.enabled
-        ? `武装后按学校服务器时间倒计时；到点自动登录并按方案抢课。遇到满员最多尝试 ${config.race.rounds} 轮，仍满员立即切换同组备选。`
-        : '武装后按学校服务器时间倒计时；开选前 2 分钟自动登录 MIS 并停在选课页，到点按方案顺序点击选课，首选满员立即改点备选。'}
+      武装后按学校服务器时间倒计时，{earlyLogin ? '开选前约 2 分钟检查登录并加载选课页。' : '到点检查登录并加载选课页。'}
+      {config.race.enabled ? `遇到满员最多尝试 ${config.race.rounds} 轮，仍满员则切换同组备选。` : '到点按方案顺序选课，首选满员再换备选。'}
     </p>
 
     <div className="cred">
@@ -89,7 +91,7 @@ export function AutomationPanel({ space, marks, config, save, reminder, now, pha
       </div>
       {vault && !vault.available && <p className="warning"><TriangleAlert/>本机未提供凭据加密，无法安全保存密码。只能手动登录。</p>}
       <div className="row">
-        <button className="wide" disabled={!vault?.available || running} onClick={() => setEditing(true)}>
+        <button className="wide" disabled={!vault?.available || phase !== 'idle'} onClick={() => setEditing(true)}>
           {vault?.account ? '更换账号密码' : '保存账号密码'}
         </button>
         <button disabled={running || !vault?.account} onClick={onSignIn}><ShieldCheck/>试登录</button>
@@ -120,7 +122,7 @@ export function AutomationPanel({ space, marks, config, save, reminder, now, pha
     <div className="stack-tight">
       <label className="check"><input type="checkbox" checked={config.login} disabled={running}
         onChange={e => save({ ...config, login: e.target.checked })}/>
-        {config.race.enabled && config.race.rounds > 1 ? '到点自动用保存的账号登录 MIS' : '到点前 2 分钟自动登录 MIS 并预热选课页'}
+        {earlyLogin ? '开选前约 2 分钟自动登录 MIS 并加载选课页' : '到点自动用保存的账号登录 MIS'}
       </label>
       <label className="check"><input type="checkbox" checked={config.autoConfirm} disabled={running}
         onChange={e => save({ ...config, autoConfirm: e.target.checked })}/>
@@ -176,7 +178,7 @@ export function AutomationPanel({ space, marks, config, save, reminder, now, pha
           </button>
         : <button key="stop" className="wide" onClick={onStop}><Square/>停止自动化</button>}
     </div>
-    <small>{config.login && !vault?.account ? '未保存账号：到点只会打开 MIS，需要你亲自登录。' : '保持软件运行，可以最小化窗口。'}</small>
+    <small>{!vault?.account && '未保存账号，请先手动登录。'}武装后请切到「学校 MIS」，保持窗口可见。</small>
 
     {log.length > 0 && <div className="stack-tight">
       <div className="row between"><small>执行日志（{log.length}）</small>
@@ -186,30 +188,31 @@ export function AutomationPanel({ space, marks, config, save, reminder, now, pha
         {log.map((l, i) => <div key={l.at + '-' + i}><b>{beijing(l.at).slice(-8)}</b> {l.line}</div>)}
       </div>
     </div>}
-    {editing && <CredentialEditor close={() => { setEditing(false); refresh() }} initial={vault?.account ?? ''}/>}
+    {editing && <CredentialEditor close={() => { setEditing(false); refresh() }} initial={vault?.account ?? ''} onSaved={onAccountSaved}/>}
   </section>
 }
 
-function CredentialEditor({ close, initial }: { close: () => void; initial: string }) {
+function CredentialEditor({ close, initial, onSaved }: { close: () => void; initial: string; onSaved: AccountSaved }) {
   const [account, setAccount] = useState(initial)
   const [secret, setSecret] = useState('')
   const [error, warn] = useState('')
-  const [done, finish] = useState(false)
+  const [saving, setSaving] = useState(false)
   return <Modal title="保存 MIS 账号" close={close}>
     <form className="stack" onSubmit={async e => {
       e.preventDefault()
       warn('')
+      setSaving(true)
       const result = await bridge()!.vault.save(account.trim(), secret)
-      if (!result.ok) return warn(result.error || '保存失败')
-      finish(true)
+      if (!result.ok) { setSaving(false); return warn(result.error || '保存失败') }
       close()
+      onSaved(account.trim(), initial)
     }}>
       <label>学号或邮箱<input autoFocus value={account} maxLength={64} placeholder="例如 s122212321"
         onChange={e => setAccount(e.target.value)}/></label>
       <label>密码<input type="password" value={secret} maxLength={200} required onChange={e => setSecret(e.target.value)}/></label>
-      <p className="muted">只保存在这台电脑。密码经系统密钥库加密后写入本机，界面和日志都不会再显示它。</p>
+      <p className="muted">密码由系统密钥库加密，只保存在这台电脑。保存后会重新登录 MIS 并自动读取个人课表。</p>
       {error && <div role="alert">{error}</div>}
-      <div className="row end"><button type="button" onClick={close}>取消</button><button className="primary" disabled={done}>保存到本机</button></div>
+      <div className="row end"><button type="button" onClick={close}>取消</button><button className="primary" disabled={saving}>保存到本机</button></div>
     </form>
   </Modal>
 }

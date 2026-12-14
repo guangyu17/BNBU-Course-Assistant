@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Bell, FlaskConical, Globe, ListChecks, Minus, Square, X } from 'lucide-react'
+import { Bell, CalendarDays, Globe, ListChecks, Minus, Square, X } from 'lucide-react'
 import { beijing, freshWorkspace, type Workspace, type Space } from './model.ts'
 import { Plan } from './Plan.tsx'
 import { School } from './School.tsx'
-import { Rehearsal } from './Rehearsal.tsx'
+import { Records } from './Records.tsx'
+import { useRecords } from './useRecords.ts'
 import { AutomationPanel, ReminderEditor, computeLeft, type AutoConfig, type AutoLog, type AutoPhase } from './Automation.tsx'
 import './app.css'
 
 const storage = 'bnbu.workspace.v1'
 const tabs = [
   { id:'plan', name:'我的方案', icon:ListChecks },
-  { id:'trial', name:'模拟提交', icon:FlaskConical },
+  { id:'records', name:'课表与记录', icon:CalendarDays },
   { id:'mis', name:'学校 MIS', icon:Globe },
 ] as const
 type Page = typeof tabs[number]['id']
@@ -75,6 +76,7 @@ function App() {
   const example = ws.scope==='example'
   const reminder = ws.reminder
   const left = computeLeft(auto.at, now)
+  const records = useRecords(ws,phase,busy,page,go)
 
   function commit(patch: Partial<Workspace>) {
     const next = {...latest.current,...patch}
@@ -127,22 +129,16 @@ function App() {
     if (!result.ok) { warn(result.error || '武装失败'); return }
     warn('')
     setPhase('armed')
-    setLogs([{ at: Date.now(), line: '已武装，保持软件运行即可。' }])
+    setLogs([{ at: Date.now(), line: '已武装，请切到「学校 MIS」并保持窗口可见。' }])
   }
   async function stopAuto() {
     await window.desktop?.auto.stop()
     setPhase('idle')
   }
-  async function signInNow() {
-    // Reuses the same path the scheduled run takes, so a dry run proves it will work.
-    const bridge = window.desktop
-    if (!bridge) return
-    if (!latest.current.personal.plan.length) { warn('方案为空，试登录只验证账号。'); }
-    const status = await bridge.vault.status()
-    if (!status?.account) { warn('请先保存账号。'); return }
-    const result = await bridge.vault.verify(status.account, '')
-    if (!result.ok && !/表单/.test(result.error || '')) { warn(result.error || '试登录失败'); return }
-    setLogs(prev => [...prev, { at: Date.now(), line: result.note || '已请求试登录，请在“学校 MIS”查看结果。' }])
+  function signInNow() {
+    if (phase !== 'idle') { warn('请在定时任务结束后试登录。'); return }
+    warn('')
+    records.tryLogin()
   }
   useEffect(()=>{
     const timer = setInterval(()=>tick(Date.now()),1000)
@@ -166,6 +162,7 @@ function App() {
       if (!s) return
       if (s.running) setPhase('running')
       else if (s.armed) setPhase('armed')
+      else if (!s.plan || s.plan.at <= Date.now()) void records.syncOnStart()
       syncMarks(s.plan?.marks)
     })
     return off
@@ -211,13 +208,14 @@ function App() {
       <button className="clock" disabled={busy} title="设置开选提醒" onClick={openReminder}>
         <Bell className={(reminder&&!reminder.fired)||phase!=='idle'?'armed':''}/><span>北京时间</span><b>{beijing(now).slice(-8)}</b>
       </button>
-      {window.desktop && <div className="window-controls">{([
+      {window.desktop && window.desktop.versions.platform !== 'android' && <div className="window-controls">{([
         ['minimize','最小化',Minus],['maximize','最大化或还原',Square],['close','退出',X],
       ] as const).map(([id,name,Icon])=><button aria-label={name} key={id} onClick={()=>window.desktop!.window(id)}><Icon/></button>)}</div>}
     </header>
     {error && <div className="banner" role="alert"><span className="banner-text">{error}</span><button className="chip" onClick={()=>warn('')}>关闭</button></div>}
+    {page==='mis' && records.loginNote && <div className="banner auto-banner" role="status">{records.loginNote}</div>}
     {phase!=='idle' && <div className="banner auto-banner" role="status">
-      <span className="banner-text">抢课自动化{phase==='armed'?'已武装':'正在执行'}{left?' · 距开始 '+left:''}{logs.length ? ' · '+logs[logs.length-1].line : '；请保持软件运行，可最小化。'}</span>
+      <span className="banner-text">抢课自动化{phase==='armed'?'已武装':'正在执行'}{left?' · 距开始 '+left:''}{logs.length ? ' · '+logs[logs.length-1].line : '；请保持学校 MIS 窗口可见。'}</span>
       <div className="row">
         {page!=='mis' && phase==='running' && <button className="chip" onClick={()=>go('mis')}>查看 MIS</button>}
         <button className="chip" onClick={stopAuto}>停止自动化</button>
@@ -225,14 +223,13 @@ function App() {
     </div>}
     {page==='plan' && <Plan space={ws[ws.scope]} save={save} example={example} now={now} marks={example?{}:ws.marks}
       clearMarks={()=>commit({marks:{}})}
-      switchMode={()=>commit({scope:example?'personal':'example'})} rehearse={()=>go('trial')} portal={()=>go('mis')}
+      switchMode={()=>commit({scope:example?'personal':'example'})} preview={()=>records.open('preview')} portal={()=>go('mis')}
       reminder={reminder} setReminder={openReminder}
       automation={example ? null : <AutomationPanel space={ws.personal} marks={ws.marks} config={auto} save={saveAuto}
         reminder={reminder} now={now} phase={phase} left={left} log={logs} onArm={arm} onStop={stopAuto} onSignIn={signInNow}
-        clearLog={()=>setLogs([])}/>}/>}
-    {page==='trial' && <Rehearsal key={ws.scope} space={ws[ws.scope]} save={save} example={example} back={()=>go('plan')}
-      sample={()=>commit({scope:'example'})} setBusy={lock}/>}
-    {page==='mis' && <School space={ws.personal} marks={ws.marks} save={space=>commit({personal:space})}
+        onAccountSaved={records.accountSaved} clearLog={()=>setLogs([])}/>}/>}
+    {page==='records' && <Records ws={ws} records={records} plan={()=>go('plan')} portal={()=>go('mis')}/>}
+    {page==='mis' && <School records={records} space={ws.personal} marks={ws.marks} save={space=>commit({personal:space})}
       mark={marks=>commit({marks})} back={()=>go('plan')} setBusy={lock}/>}
     {editing && <ReminderEditor value={reminder} auto={auto} save={r=>{if(commit({reminder:r}))edit(false)}} close={()=>edit(false)}/>}
   </>

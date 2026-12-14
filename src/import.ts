@@ -132,6 +132,10 @@ export const planCsv = (groups: Course[][]) => '\uFEFF' + Papa.unparse(
   }))), { escapeFormulae: true })
 
 export function download(name: string, content: string) {
+  if (window.desktop?.saveFile) {
+    void window.desktop.saveFile(name, content)
+    return
+  }
   const link = document.createElement('a')
   link.href = URL.createObjectURL(new Blob([content], { type: 'application/octet-stream' }))
   link.download = name

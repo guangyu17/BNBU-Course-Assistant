@@ -33,6 +33,7 @@ const appFiles = [
   'dist',
   'desktop/main.cjs',
   'desktop/portal.cjs',
+  'desktop/timetable.cjs',
   'desktop/preload.cjs',
   'desktop/selection.cjs',
   'desktop/autopilot.cjs',
@@ -56,7 +57,7 @@ async function buildAsar() {
   const archive = path.join(stage, 'app.asar')
   await createPackage(src, archive)
   const entries = listPackage(archive).map(file => file.replaceAll('\\', '/'))
-  for (const file of [main, 'desktop/selection.cjs', 'desktop/autopilot.cjs', 'desktop/clock.cjs', 'desktop/vault.cjs', 'dist/index.html', 'dist/icon.png']) {
+  for (const file of [main, 'desktop/timetable.cjs','desktop/selection.cjs', 'desktop/autopilot.cjs', 'desktop/clock.cjs', 'desktop/vault.cjs', 'dist/index.html', 'dist/icon.png']) {
     if (!entries.includes('/' + file)) throw Error('归档缺少 ' + file)
   }
   return archive

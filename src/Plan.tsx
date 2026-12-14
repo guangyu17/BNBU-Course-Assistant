@@ -100,11 +100,11 @@ function clashDetail(a: Course, b: Course) {
   return ''
 }
 
-type Props = { space: Space; save: (s: Space)=>boolean; example: boolean; switchMode: ()=>void; rehearse: ()=>void;
+type Props = { space: Space; save: (s: Space)=>boolean; example: boolean; switchMode: ()=>void; preview: ()=>void;
   portal: ()=>void; marks: Workspace['marks']; clearMarks?: ()=>boolean; reminder: Reminder|null; setReminder: ()=>void;
   now: number; automation: ReactNode }
 
-export function Plan({ space, save, example, switchMode, rehearse, portal, marks, clearMarks, reminder, setReminder, now, automation }: Props) {
+export function Plan({ space, save, example, switchMode, preview, portal, marks, clearMarks, reminder, setReminder, now, automation }: Props) {
   const [editor, edit] = useState<Course>()
   const [importing, showImport] = useState(false)
   const { courses, plan } = space
@@ -145,9 +145,9 @@ export function Plan({ space, save, example, switchMode, rehearse, portal, marks
   }
   return <main className="page">
     <div className="heading"><div><h1>{example ? '示例方案' : '我的选课方案'}</h1>
-      <p>{example ? '这里的课程仅供演练，不会带入学校 MIS。' : '按想选的顺序排好课程，同一门课可以准备多个班次。'}</p></div>
+      <p>{example ? '示例课程仅用于预览排课，不会带入学校 MIS。' : '按想选的顺序排好课程，同一门课可以准备多个班次。'}</p></div>
       <div className="row"><button onClick={switchMode}><Split/>{example ? '回到我的方案' : '体验示例'}</button>
-        {!empty && <><button onClick={()=>showImport(true)}><FileUp/>批量导入</button><button className="primary" onClick={()=>edit(blankCourse())}><Plus/>添加课程</button></>}</div>
+        {!empty && <><button onClick={preview}><CalendarDays/>预览选后课表</button><button onClick={()=>showImport(true)}><FileUp/>批量导入</button><button className="primary" onClick={()=>edit(blankCourse())}><Plus/>添加课程</button></>}</div>
     </div>
     <div className="columns">
       <div className="stack">
@@ -213,9 +213,9 @@ export function Plan({ space, save, example, switchMode, rehearse, portal, marks
             <p className="muted">{reminder?.fired ? '已到开选时间，请核对学校通知。' : '按教务通知设置时间，到点提醒你进入学校系统。'}</p>}
           <button className="wide" onClick={setReminder}><Timer/>{reminder ? '修改提醒' : '设置开选时间'}</button>
         </section>
-        <section className="panel pad guide"><h2>{example?'演练指南':'接下来怎么做？'}</h2>
+        <section className="panel pad guide"><h2>{example?'示例排课':'接下来怎么做？'}</h2>
           <div className="step"><b>{empty ? 1 : <Check/>}</b><div><strong>排好课程顺序</strong><p>{missing ? missing+' 个班次需要补全课号或班次。' : '先选最想上的课，满员再换备选。'}</p></div></div>
-          <div className="step"><b>2</b><div><strong>先试一次</strong><p>用本机演练看看首选满员怎么办。</p><button className="text" onClick={empty ? switchMode : rehearse}>{empty?'载入示例':'去模拟提交'}<ChevronRight/></button></div></div>
+          <div className="step"><b>2</b><div><strong>检查选后课表</strong><p>切换备选班次，查看上课时间冲突。</p><button className="text" onClick={empty ? switchMode : preview}>{empty?'载入示例':'查看选后预览'}<ChevronRight/></button></div></div>
           <div className="step"><b>3</b><div><strong>登录 MIS，按清单选课</strong><p>逐门核对、提交，最后查已选清单。</p></div></div>
           <button className="primary wide" onClick={example?switchMode:portal}>{example?'回到我的方案':'打开学校 MIS'}<ArrowRight/></button>
         </section>

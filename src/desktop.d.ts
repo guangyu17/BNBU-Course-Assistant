@@ -1,7 +1,10 @@
 import type { Course } from './model.ts'
 
-export type Site = 'mis' | 'notice' | 'timetable'
-export type PortalState = { site: Site; host: string; loading: boolean; back: boolean; forward: boolean; error: string }
+export type Site = 'mis' | 'mine' | 'notice' | 'timetable'
+export type TimetableCourse = Pick<Course, 'code' | 'title' | 'section' | 'teacher' | 'slots'>
+export type TimetableReply = { status: 'ok'; term: string; courses: TimetableCourse[] } |
+  { status: 'login' | 'unrecognized' | 'network' | 'busy' }
+export type PortalState = { site: Site; host: string; loading: boolean; back: boolean; forward: boolean; error: string; loginPage?: boolean; studentHome?: boolean }
 export type Info = Pick<Course, 'code' | 'section' | 'title' | 'misId'>
 export type Ready = { status: 'ready'; info: Info; native: boolean; ticket: string }
 export type Issue = 'held' | 'busy' | 'inactive' | 'changed' | 'invalid' | 'ambiguous' | 'missing' | 'blocked' | 'category'
@@ -29,11 +32,13 @@ declare global {
       showPortal(box: { x: number; y: number; width: number; height: number } | null): void
       portal(action: Site | 'back' | 'forward' | 'home' | 'reload' | 'clear'): Promise<void>
       observePortal(callback: (state: PortalState) => void): () => void
+      readTimetable(source?: 'visible'|'catalog'): Promise<TimetableReply>
       inspect(course: Info | null): Promise<Inspection>
-      submit(ticket: string, confirm: boolean): Promise<Issue | 'confirmed' | 'clicked' | 'pending' | 'manual'>
+      submit(ticket: string, confirm: boolean): Promise<Issue | 'confirmed' | 'clicked' | 'pending' | 'manual' | 'full' | 'chosen'>
       release(course: Info): void
       cancelSelection(): void
       alert(kind: 'before' | 'open' | 'finished'): void
+      saveFile?(name: string, content: string): Promise<{ ok: boolean }>
       vault: {
         status(): Promise<VaultStatus | null>
         save(account: string, secret: string): Promise<{ ok: boolean; account?: string; error?: string }>

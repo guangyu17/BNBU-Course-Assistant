@@ -30,18 +30,22 @@ try {
   const button = name => page.getByRole('button',{name,exact:true}).first()
   const click = name => button(name).click()
   const text = name => page.getByText(name,{exact:false}).first().waitFor({state:'visible'})
-  const snapshot = name=>page.screenshot({path:path.join(shots,name+'.png')})
+  const snapshot = async name=>{await page.waitForTimeout(180);await page.screenshot({path:path.join(shots,name+'.png')})}
   const saved = () => page.evaluate(()=>JSON.parse(localStorage.getItem('bnbu.workspace.v1')))
+  const book = () => page.evaluate(()=>JSON.parse(localStorage.getItem('bnbu.selection.book.v1')))
   await text('我的选课方案')
   await snapshot('01-plan')
   await click('体验示例')
   await text('数据结构与算法')
   await snapshot('02-sample')
-  await click('模拟提交')
-  await click('开始演练 · 3 门课')
-  await text('演练完成')
-  await snapshot('03-trial')
-  assert.equal((await saved()).example.history[0].receipts.length,4)
+  assert.equal(await page.getByText('模拟提交').count(),0)
+  await click('预览选后课表')
+  await text('每周课表')
+  await page.locator('.pick-list select').first().selectOption('demo-1')
+  await text('T4-203')
+  await snapshot('03-preview')
+  assert.equal((await saved()).example.plan[0][0],'demo-0')
+  assert.equal((await book()).entries.length,0)
   assert.equal((await saved()).personal.courses.length,0)
   await click('我的方案')
   await click('回到我的方案')
@@ -50,7 +54,7 @@ try {
   await text('识别到 3 个班次')
   await click('导入清单')
   assert.equal((await saved()).personal.plan.length,2)
-  console.log('PASS: example, local batch, legacy multi-course import')
+  console.log('PASS: private preview, backup switch, legacy multi-course import')
   // The fixture owns the entire school session before the first WebContentsView is opened.
   // All HTTPS navigation and form traffic terminates here in memory. No HTTP(S) fallback.
   const html = `<!doctype html><meta charset="utf-8"><title>Offline fixture</title>
@@ -60,8 +64,8 @@ try {
   <tr><td>LAB101</td><td>Seminar (0001)<input type=hidden id="007_type"></td><td><button onclick="start()">Select</button></td></tr>
   <tr><td>LAB101</td><td>Seminar (0002)<input type=hidden id="008_type"></td><td><button disabled>Add</button></td></tr>
   <tr><td>ART101</td><td>Music (1001)<input type=hidden id="009_type"></td><td><form method=post action="/test-only"><button type=submit name=class value=music>Add</button></form></td></tr></table>
-  <table><tr><th>课号</th><th>课程名称</th><th>班次</th><th>操作</th></tr>
-  <tr><td>TEST103</td><td>课程三</td><td>03</td><td><button onclick="start()">选课</button></td></tr></table>
+  <table><tr><th>课号</th><th>课程名称</th><th>班次</th><th>操作</th><th>上课时间</th><th>教室</th></tr>
+  <tr><td>TEST103</td><td>课程三</td><td>03</td><td><button onclick="start()">选课</button></td><td>周五 10:00-11:50</td><td>T1-101</td></tr></table>
   <dialog><p>确认选择 LAB101 (0001) 吗？</p><button onclick="window.accepted++;this.parentNode.close()">确定</button><button onclick="this.parentNode.close()">取消</button></dialog>
   <script>window.hits=0;window.accepted=0;function start(){window.hits++;document.querySelector('dialog').showModal()}</script>`
   // The login page is a separate document so the sign-in path can be exercised on its own.
@@ -77,15 +81,34 @@ try {
   <script>function doSubmit(){document.getElementById('loginform').submit()}
   function autoSelect(){var v=document.getElementById('j_username').value
   if(v.length>1&&!isNaN(v.substring(1))){document.getElementById('student').checked=true}}</script>`
+  // Same two views of a class as the MIS timetable: individual periods above, Sections below.
+  const timetable = `<!doctype html><meta charset="utf-8"><select id="semester"><option>2026 Fall</option></select>
+    <table><tr><th>Time</th><th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Sat</th><th>Sun</th></tr>
+    <tr><td>8:00 - 8:50</td><td></td><td>课程三 (04)<br>T6-202</td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr><td>9:00 - 9:50</td><td></td><td>课程三 (04)<br>T6-202</td><td></td><td></td><td></td><td></td><td></td></tr></table>
+    <table><tr><th colspan="9">Sections</th></tr><tr><th></th><th>Course Category</th><th>Course Code</th><th>Name</th>
+      <th>Teachers</th><th>Time</th><th>Room</th><th>Units</th><th>Remark</th></tr>
+    <tr><td>1</td><td>GE</td><td>ART101</td><td>Music (1001)</td><td>Teacher A</td><td>Fri 10:00-11:50<br>Wed 14:00-15:50</td><td>T3-101<br>T4-201</td><td>3</td><td></td></tr>
+    <tr><td>2</td><td>GE</td><td>TEST103</td><td>课程三 (04)</td><td>Teacher B</td><td>Tue 8:00-9:50</td><td>T6-202</td><td>2</td><td></td></tr></table>`
   await app.evaluate(({session},payload)=>{
     const school = session.fromPartition('school')
     globalThis.fixturePosts=[]
     globalThis.loginPosts=[]
+    globalThis.signedIn=false
+    globalThis.scheduleReads=[]
+    globalThis.schedulePage=payload.timetable
     school.protocol.handle('https',async req=>{
       const url = new URL(req.url)
       if (url.hostname!=='mis.bnbu.edu.cn') return new Response('',{status:403})
+      if (url.pathname==='/mis/student/tts/timetable.do') {
+        globalThis.scheduleReads.push(req.method)
+        return new Response(globalThis.signedIn ? globalThis.schedulePage : payload.login,
+          {headers:{'Content-Type':'text/html; charset=UTF-8'}})
+      }
       if (url.pathname==='/mis/usr/login.sec') {
         globalThis.loginPosts.push(await req.text())
+        globalThis.signedIn=!globalThis.rejectLogin
+        if (!globalThis.signedIn) return new Response(payload.login,{headers:{'Content-Type':'text/html; charset=UTF-8'}})
         // A real login redirects into the portal; the fixture mirrors that so the flow continues.
         return new Response('<meta charset="utf-8"><title>Offline fixture</title>'+payload.body,
           {headers:{'Content-Type':'text/html; charset=UTF-8'}})
@@ -98,7 +121,7 @@ try {
       return new Response(payload.body,{headers:{'Content-Type':'text/html; charset=UTF-8'}})
     })
     school.protocol.handle('http',()=>new Response('',{status:403}))
-  },{body:html,login:loginHtml})
+  },{body:html,login:loginHtml,timetable})
   await click('学校 MIS')
   await page.waitForFunction(()=>!document.querySelector('.tools .spin') && !!document.querySelector('.host')?.textContent.includes('mis.'))
   const site = code => app.evaluate(({BrowserWindow},js)=>BrowserWindow.getAllWindows()[0].contentView.children[0].webContents.executeJavaScript(js),code)
@@ -106,6 +129,7 @@ try {
   // The portal opens on the login page; the list fixture is one step further in.
   assert.equal(await site('document.title'),'BNBU MIS Login Page')
   assert.equal(await site('typeof window.desktop'),'undefined')
+  assert.equal(await page.evaluate(async()=> (await window.desktop.readTimetable()).status),'login')
   // Submitting the fixture's own login form lands on the list, exactly as the real portal does.
   await site("document.getElementById('loginform').submit()")
   for(let i=0;i<40;i++){
@@ -119,6 +143,8 @@ try {
   assert.equal(await page.locator('.item').count(),4)
   await page.locator('.item').last().click()
   await click('加入方案 · 1 个班次')
+  assert.equal((await saved()).personal.courses.find(c=>c.code==='TEST103').slots[0].place,'T1-101')
+  assert.equal((await book()).snapshot,null)
   await page.getByLabel('自动确认同一课号、班次的网页弹窗').check()
   await click('在 MIS 定位班次')
   await text('请核对左侧高亮行')
@@ -180,6 +206,34 @@ try {
   assert.equal(await page.evaluate(ticket=>window.desktop.submit(ticket,true), first.ticket),'changed')
   await site("const t=document.querySelectorAll('table')[1];t.rows[1].cells[2].innerText='03';t.tBodies[0].append(t.rows[1].cloneNode(true))")
   assert.equal((await inspect(info)).status,'ambiguous')
+  await click('读取课表')
+  await text('T3-101')
+  await snapshot('05-actual')
+  const data = await book()
+  assert.equal(data.snapshot.term,'2026 Fall')
+  assert.equal(data.snapshot.courses.length,2)
+  assert.deepEqual(data.snapshot.courses[0],{code:'ART101',title:'Music',section:'1001',teacher:'Teacher A',
+    slots:[{day:4,start:'10:00',end:'11:50',place:'T3-101'},{day:2,start:'14:00',end:'15:50',place:'T4-201'}]})
+  assert.equal(data.snapshot.courses[1].slots[0].start,'08:00')
+  assert.deepEqual(data.entries.map(e=>e.result).sort(),['failed','pending','success'])
+  assert.equal(data.entries.find(e=>e.result==='success').course.title,'Music')
+  assert.equal(data.entries.find(e=>e.result==='pending').course.section,'03')
+  await click('选课历史')
+  await snapshot('05-history')
+  await click('成功 1')
+  assert.equal(await page.locator('.history-row').count(),1)
+  await click('选后预览')
+  await text('2 门课程时间重叠')
+  await snapshot('05-conflict')
+  await click('实际课表')
+  await app.evaluate(()=>{globalThis.schedulePage='<table><tr><td>temporarily unavailable</td></tr></table>'})
+  await click('读取课表')
+  await text('保留上次读取')
+  assert.deepEqual((await book()).snapshot,data.snapshot)
+  await app.evaluate((_,html)=>{globalThis.schedulePage=html},timetable)
+  assert.ok((await app.evaluate(()=>globalThis.scheduleReads)).every(method=>method==='GET'))
+  assert.deepEqual(await posts(),[['/test-only','class=music']])
+  console.log('PASS: timetable session, success/failure/pending, retry without duplicate, stale snapshot preserved')
   await click('我的方案')
   assert.equal((await inspect(info)).status,'inactive')
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1040,700))
@@ -187,6 +241,7 @@ try {
   await snapshot('05-small')
   await page.reload()
   await text('我的选课方案')
+  assert.deepEqual((await book()).entries,data.entries)
   assert.equal(Object.values((await saved()).marks).filter(s=>s==='pending').length,2)
   await text('抢课自动化')
   // Exercise the automation UI controls: quick time preset, race card expansion, arming,
@@ -273,6 +328,83 @@ try {
   // Nothing was submitted for these entries: no click request ever reached the fixture.
   assert.deepEqual(await posts(),[['/test-only','class=music']],'the scheduler added no extra submissions')
   console.log('PASS: scheduled run logs each step and stops after one click per class')
+  // A fresh class-specific result is confirmed only from the new personal timetable.
+  await page.getByRole('button',{name:/^集中核验/}).click()
+  page.once('dialog', dialog=>dialog.accept())
+  await click('清空标记')
+  await page.waitForFunction(()=>!Object.keys(JSON.parse(localStorage.getItem('bnbu.workspace.v1')).marks).length)
+  assert.equal((await book()).entries.length,3)
+  await app.evaluate((_,schedule)=>{globalThis.schedulePage=schedule},timetable.replaceAll(' (04)',' (03)'))
+  await site("document.querySelectorAll('table')[1].rows[1].querySelector('button').onclick=()=>window.hits++; true")
+  const fresh = (await saved()).personal.courses.find(c=>c.code==='TEST103')
+  await page.evaluate(c=>window.desktop.auto.arm({at:Date.now()-1,login:false,autoConfirm:false,
+    space:{courses:[c],plan:[[c.id]]},marks:{}}),fresh)
+  await page.waitForFunction(()=>document.querySelector('.records .week-board') &&
+    JSON.parse(localStorage.getItem('bnbu.selection.book.v1')).entries[0].result==='success',null,{timeout:14000})
+  assert.equal((await book()).entries.length,4)
+  assert.equal((await saved()).marks[fresh.id],'pending','reading the timetable leaves the submission guard unchanged')
+  assert.deepEqual(await posts(),[['/test-only','class=music']])
+  console.log('PASS: schedule completion opens the refreshed timetable; previous attempts and submission guard preserved')
+  // With no visible browser, the button must open the login form, use the saved
+  // account once and wait for the authenticated page before reading the timetable.
+  await page.evaluate(()=>window.desktop.portal('clear'))
+  await app.evaluate(()=>{globalThis.signedIn=false})
+  await click('我的方案')
+  await click('试登录')
+  await page.waitForFunction(()=>document.querySelector('.records .week-board') && !document.querySelector('.records .spin') &&
+    !document.querySelector('.records [role=alert]'),null,{timeout:10000})
+  const verified = await app.evaluate(()=>({count:globalThis.loginPosts.length,
+    matched:globalThis.loginPosts.at(-1).includes('j_password=fixture-secret-123')}))
+  assert.deepEqual(verified,{count:3,matched:true})
+  await click('读取课表')
+  await page.waitForFunction(()=>!document.querySelector('.records .spin'))
+  assert.equal(await app.evaluate(()=>globalThis.loginPosts.length),3,'valid login is reused')
+  await app.evaluate(()=>{globalThis.signedIn=false})
+  const previousTime = (await book()).snapshot.at
+  await click('读取课表')
+  await page.waitForFunction(at=>JSON.parse(localStorage.getItem('bnbu.selection.book.v1')).snapshot.at>at,
+    previousTime,{timeout:10000})
+  assert.equal(await app.evaluate(()=>globalThis.loginPosts.length),4,'expired session is renewed once')
+  await page.evaluate(()=>window.desktop.portal('clear'))
+  await app.evaluate(()=>{globalThis.signedIn=false})
+  const beforeOpen = (await book()).snapshot.at
+  await click('学校 MIS')
+  await page.waitForFunction(at=>JSON.parse(localStorage.getItem('bnbu.selection.book.v1')).snapshot.at>at,beforeOpen)
+  assert.equal(await app.evaluate(()=>globalThis.loginPosts.length),5,'saved account opens the school tab')
+  const beforeReject = (await book()).snapshot
+  await app.evaluate(()=>{globalThis.rejectLogin=true;globalThis.signedIn=false})
+  await click('读取课表')
+  await text('MIS 未确认登录')
+  await page.waitForTimeout(900)
+  assert.equal(await app.evaluate(()=>globalThis.loginPosts.length),6,'rejected login is not repeated')
+  assert.deepEqual((await book()).snapshot,beforeReject,'rejected login keeps the previous timetable')
+  await click('我的方案')
+  await click('更换账号密码')
+  await click('取消')
+  assert.equal(await app.evaluate(()=>globalThis.loginPosts.length),6,'canceling does not sign in')
+  await app.evaluate(()=>{globalThis.rejectLogin=false;globalThis.signedIn=true})
+  await click('更换账号密码')
+  await page.locator('dialog input').first().fill('new-student')
+  await page.locator('dialog input[type=password]').fill('new-fixture-password')
+  await click('保存到本机')
+  const refreshed = at => page.waitForFunction(previous=>document.querySelector('.records .week-board') &&
+    JSON.parse(localStorage.getItem('bnbu.selection.book.v1')).snapshot?.at>previous,
+    at,{timeout:10000})
+  await refreshed(beforeReject.at)
+  assert.deepEqual(await app.evaluate(()=>[globalThis.loginPosts.length,globalThis.loginPosts.at(-1).includes('j_username=new-student')]),
+    [7,true],'save signs into the new account, even if the old session is live')
+  const beforeRestart = (await book()).snapshot
+  await page.reload()
+  await refreshed(beforeRestart.at)
+  assert.equal(await app.evaluate(()=>globalThis.loginPosts.length),7,'on startup a valid session is reused')
+  await app.evaluate(()=>{globalThis.signedIn=false})
+  const beforeExpiry = (await book()).snapshot
+  await page.reload()
+  await refreshed(beforeExpiry.at)
+  assert.equal(await app.evaluate(()=>globalThis.loginPosts.length),8,'startup signs in once when the session has expired')
+  console.log('PASS: save, cancel, account switch, startup with valid and expired sessions; no manual timetable clicks')
+  assert.deepEqual(await posts(),[['/test-only','class=music']])
+  console.log('PASS: saved login button, automatic MIS login, authenticated retry and rejection without loops or new selections')
   console.log('PASS: stale ticket, changed class, ambiguity, hidden view, persistence; screenshots:',shots)
   console.log('PASS: credentials saved through the OS key store and the school form submitted once')
   assert.deepEqual(errors,[])

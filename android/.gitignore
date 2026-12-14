@@ -1,0 +1,7 @@
+/.qa/
+/.signing/
+/build/
+/release/
+*.jks
+*.p12
+*.keystore

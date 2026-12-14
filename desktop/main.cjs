@@ -112,6 +112,9 @@ else {
     ipcMain.handle('portal:action', (e, action) => {
       if (own(e) && typeof action === 'string') return portal.command(action)
     })
+    ipcMain.handle('mis:timetable', (e, source) => {
+      if (own(e)) return portal.readTimetable(source)
+    })
     ipcMain.handle('mis:inspect', (e, course) => {
       if (own(e)) return portal.selection.inspect(course)
     })
@@ -141,7 +144,14 @@ else {
       // the real opening minute. Only the page's own form is used; no request is forged.
       const probe = await portal.selection.account()
       if (probe.status === 'inactive') return { ok: false, error: '请先在“学校 MIS”打开登录页' }
-      if (probe.status === 'signed-in') return { ok: true, note: '当前已有有效会话' }
+      if (probe.status !== 'login' || !portal.atLogin()) return { ok: false, error: '请在 MIS 登录页核对账号和登录表单。' }
+      if (!secret) {
+        let saved
+        try { saved = vault.reveal() }
+        catch { return { ok: false, error: '无法读取本机保存的登录信息，请重新保存账号密码。' } }
+        if (saved.account !== account) return { ok: false, error: '保存的账号已更换，请重试。' }
+        secret = saved.secret
+      }
       const result = await portal.selection.signIn(account, secret)
       if (result.status === 'submitted') return { ok: true, note: '已提交登录，请查看左侧结果' }
       return { ok: false, error: '未能填写登录表单（' + result.status + '）' }
@@ -216,7 +226,7 @@ else {
     ui.on('will-prevent-unload', event => {
       const option = dialog.showMessageBoxSync(win, {
         type: 'question', buttons: ['保持运行', '仍然退出'], defaultId: 0, cancelId: 0,
-        message: '还有操作、提醒或演练未完成。', detail: '退出后计时停止，已发出的选课请求无法撤回。可以最小化窗口，让任务继续运行。',
+        message: '还有操作或提醒未完成。', detail: '退出后计时停止，已发出的选课请求无法撤回。定时选课期间请保持学校 MIS 窗口可见。',
       })
       if (option === 1) event.preventDefault()
     })

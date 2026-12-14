@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('desktop', {
   window: action => ipcRenderer.send('window', action),
   showPortal: box => ipcRenderer.send('portal:bounds', box),
   portal: action => ipcRenderer.invoke('portal:action', action),
+  readTimetable: source => ipcRenderer.invoke('mis:timetable', source),
   inspect: course => ipcRenderer.invoke('mis:inspect', course),
   submit: (ticket, autoConfirm) => ipcRenderer.invoke('mis:submit', ticket, autoConfirm),
   release: course => ipcRenderer.send('mis:release', course),

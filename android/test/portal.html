@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'">
+<title>离线测试 · 模拟学校页面</title>
+<style>
+body{font:14px sans-serif;margin:10px;color:#142544}
+table{width:100%;text-align:left;font-size:13px}
+th,td{padding:5px 0} button,input{padding:6px;max-width:130px}
+form{display:flex;flex-wrap:wrap;gap:4px}
+</style>
+<b id="name"></b>
+<form method="post" action="/mis/usr/login.sec">
+  <input id="j_username" name="j_username" placeholder="测试学号">
+  <input type="password" name="j_password" placeholder="测试密码">
+  <button type="submit">登录</button>
+</form>
+<div id="list" hidden>
+  <table>
+    <tr><th>Course Code</th><th>Course Title</th><th>Section</th><th>操作</th><th>Time</th></tr>
+    <tr><td>TEST01</td><td>测试课程甲</td><td>001</td><td><button>选课</button></td><td>Mon 10:00-10:50</td></tr>
+    <tr><td>TEST01</td><td>测试课程甲</td><td>002</td><td><button>选课</button></td><td>Wed 10:00-10:50</td></tr>
+    <tr><td>TEST02</td><td>测试课程乙</td><td>003</td><td><button>选课</button></td><td>Fri 15:00-17:50</td></tr>
+  </table>
+  <div role="status" id="answer"></div>
+  <a href="https://outside.invalid/">校外链接</a>
+</div>
+<dialog><span></span><button id="yes">确定</button><button id="no">取消</button></dialog>
+<script>
+const form = document.querySelector('form')
+const dialog = document.querySelector('dialog')
+const list = document.querySelector('#list')
+const answer = document.querySelector('#answer')
+document.querySelector('#name').textContent = '离线测试 · ' + location.host
+window.clicks = []
+function show(){
+  form.remove()
+  list.hidden = false
+}
+form.onsubmit = event => {
+  event.preventDefault()
+  if (form.j_username.value === 'tester' && form.j_password.value === 'only-offline') {
+    document.cookie = 'demo=yes; Path=/; Secure'
+    location.href = '/mis/usr/index.do'
+  }
+}
+if ((location.pathname.endsWith('/elective.do') || location.pathname.endsWith('/index.do')) &&
+    document.cookie.includes('demo=yes') && !window.__AndroidHost && !window.desktop) show()
+if (location.pathname.endsWith('/timetable.do') && document.cookie.includes('demo=yes') && !window.__AndroidHost) {
+  form.remove()
+  list.hidden = false
+  list.innerHTML = '<table><tr><th>时间</th><th>周一</th><th>周二</th><th>周三</th></tr>' +
+    '<tr><td>09:00–09:50</td><td rowspan="2">MATH1013 (1002)<br>数学基础<br>T3-110</td><td></td><td></td></tr>' +
+    '<tr><td>10:00–10:50</td><td></td><td>' + (document.cookie.includes('taken=yes') ?
+      'TEST01 (002)<br>测试课程甲<br>T5-203' : '') + '</td></tr></table>'
+  if (document.cookie.includes('taken=yes')) list.innerHTML += '<table><tr><th colspan="5">Sections</th></tr>' +
+    '<tr><th>Course Code</th><th>Name</th><th>Teachers</th><th>Time</th><th>Room</th></tr>' +
+    '<tr><td>MATH1013</td><td>数学基础 (1002)</td><td>Teacher A</td><td>Mon 09:00-10:50</td><td>T3-110</td></tr>' +
+    '<tr><td>TEST01</td><td>测试课程甲 (002)</td><td>Teacher B</td><td>Wed 10:00-10:50</td><td>T5-203</td></tr></table>'
+}
+document.querySelectorAll('td button').forEach((btn,i) => btn.onclick = () => {
+  const cells = btn.closest('tr').cells
+  const key = cells[0].innerText + ' (' + cells[2].innerText + ')'
+  clicks.push(key)
+  if (i===0) { answer.innerText = key + ' 名额已满'; return }
+  if (i===2) return
+  dialog.querySelector('span').textContent = '确认选课 ' + key + '?'
+  dialog.showModal()
+  document.querySelector('#no').onclick = () => dialog.close()
+  document.querySelector('#yes').onclick = () => {
+    dialog.close()
+    document.cookie = 'taken=yes; Path=/; Secure'
+    answer.innerText = key + ' 选课成功'
+  }
+})
+</script></html>

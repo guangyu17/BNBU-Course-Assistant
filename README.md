@@ -1,83 +1,73 @@
 <p align="center">
-  <img src="./assets/readme/hero.svg" width="100%" alt="BNBU_Course_Helper · 面向北师港浸大（BNBU）学生的 Windows 与 macOS 桌面选课规划、离线演练、到点校时抢课与 MIS 并排核验工具">
+  <img src="./assets/readme/hero.svg" width="100%" alt="BNBU_Course_Helper · 面向北师港浸大（BNBU）学生的 Windows、macOS、Android 选课规划、课表预览、到点校时抢课与 MIS 并排核验工具">
 </p>
 
 <p align="center">
-  <a href="https://github.com/guangyu17/BNBU_Course_Helper/releases/latest"><strong>下载最新版（Windows / macOS）</strong></a>
-  ·
-  <a href="#快速上手">快速上手</a>
-  ·
-  <a href="#到点自动办理与并发策略">自动抢课与并发</a>
-  ·
-  <a href="#工作原理与安全边界">安全边界</a>
-  ·
-  <a href="#开发与构建">开发与构建</a>
+  <a href="https://github.com/guangyu17/BNBU_Course_Helper/releases/latest"><strong>下载正式版</strong></a>
+  · <a href="#快速上手">快速上手</a>
+  · <a href="#课表与记录">课表与记录</a>
+  · <a href="android/README.md">安卓版说明</a>
+  · <a href="#开发与构建">开发与构建</a>
 </p>
 
----
-
-**BNBU_Course_Helper（BNBU 选课助手）** 是面向北师港浸大同学的跨平台桌面选课辅助工具（Windows x64 & macOS Apple Silicon）。它将**多志愿主备选排课、周课表冲突排查、本机离线演练、教务服务器校时预热、满员原表单多路重发、多页面并行处理**与**内置 MIS 逐项核验**整合在同一个隔离安全的桌面窗口中。
-
-## 界面实拍
-
-<p align="center">
-  <img src="./assets/readme/plan-automation.png" width="100%" alt="我的选课方案与抢课自动化面板实拍：左侧展示主备选志愿排序与周课表时间冲突检查，右侧展示系统密钥库账号管理、北京时间快捷预设与满员后 100 次 3 路直发配置">
-</p>
-
-<p align="center">
-  <img src="./assets/readme/rehearsal-proof.png" width="100%" alt="模拟提交面板实拍：离线 Worker 模拟 3 门课 400 次提交，完整复现第一志愿首选满员后自动切换备选班次并选上的本机回执">
-</p>
-
-> 以上截图均使用内置虚构示例课程，不连接教务系统、不包含任何真实学号或选课记录。
-
-## 核心机制
-
-- **同课号主备选归组与动态冲突检查**：一组对应一门课（1 个首选 + 若干备选），课号与班次完整保留前导零；当首选被标记为「已满员」时，时间检查面板与周课表条带自动切换核验替补备选是否与其余课程重叠。
-- **离线多情景演练**：在独立 Web Worker 中模拟「正常名额」「首选满员换班」「网络中断结果未知」等情景，与真实 MIS 零网络连接，开选前即可熟悉完整预案。
-- **教务服务器校时与提前预热**：通过三次 `HEAD` 请求读取 `mis.bnbu.edu.cn` 响应 `Date` 头取中位偏移校准本机时钟；单次点击模式下在开选前 2 分钟自动登录并停在选课列表页，最后 800ms 高精度触发，到点不再浪费一次整页刷新。
-- **首轮真实点击 + 原表单字节并发重发**：开启「满员后继续抢」后，第 1 轮始终点击页面原生选课按钮校验班次存在，并由 Chromium `webRequest` 记录该次点击真实发出的 `POST /mis/student/es/select.do` 原始字节（核验同源、同路径、`id` 与 `electiveTypeId`）；仅当页面明确提示「已满员」时，第 2 轮起按 `1–6` 路并发重发同一份字节（上限 `500` 轮），或选择刷新页面重选；全部轮次仍满员立即同轮改试同组备选。
-- **多课程组多页并行**：可将不同课程组分发至 `2–4` 个共享同一次登录会话的后台 MIS 页面并行处理，每个页面拥有独立控制器与独立请求观测槽，互不覆盖。
-- **未知结果冻结原则**：任何一次点击前先在本机落盘「待核验」标记并实时同步至前端界面；一旦超时、弹窗不匹配或结果不明，记录保持在「待核验」，后续轮次整组跳过，绝不盲目重复发送。
-
-## 工作原理与安全边界
-
-<p align="center">
-  <img src="./assets/readme/workflow.svg" width="100%" alt="BNBU_Course_Helper 四步执行闭环（方案与演练、校时与预热、点击与直发、冻结与核验）以及三环境物理隔离架构图">
-</p>
-
-- **系统级凭据加密**：账号密码通过 Electron `safeStorage` 调用操作系统密钥库（Windows DPAPI / macOS 登录钥匙串）加密写入本机 `credentials.bin`（权限 `0600`），仅当前系统用户可解密；密码对渲染层只写不读，不进 `localStorage`、不写入配置或日志。
-- **三层执行环境隔离**：应用界面、本机演练 Worker 与内置学校网页彼此隔离。内置 MIS 运行于独立 `school` 会话分区，无 Node.js 权限、无预加载脚本注入；页面读取与代点均在隔离世界（Isolated World）中校验表格行、控件可用性及同班次确认框，不提取 Cookie、密码或响应正文，也不自行拼接请求 URL。
+**BNBU 选课助手**帮助北师港浸大的同学整理首选和备选班次、检查时间冲突，并在内置浏览器中使用学校 MIS。
 
 ## 下载与安装
 
-前往 [**GitHub Releases**](https://github.com/guangyu17/BNBU_Course_Helper/releases/latest) 下载对应系统的压缩包：
+**已发布：v0.1.0（Windows、macOS）。** 本页下方介绍的是 `main` 分支的 **0.1.1 开发版**。安卓客户端、个人课表、选后预览、选课历史和保存账号登录修复尚未发布。
 
-| 平台 | 发行包 | 安装与首次打开说明 |
+| 平台 | 正式版下载 | 使用方式 |
 | --- | --- | --- |
-| **Windows x64** | `BNBU_Course_Helper-0.1.0-Win64.zip` | **完整解压整个文件夹**后，双击运行里面的 `BNBU_Course_Helper.exe`（请勿只把 `.exe` 单独拖出文件夹）。 |
-| **macOS（Apple 芯片）** | `BNBU_Course_Helper-0.1.0-Mac-arm64.zip` | 解压后将 `BNBU_Course_Helper-0.1.0-Mac-arm64.app` 拖入「应用程序」。因未附 Apple 开发者付费签名，**首次打开请右键应用 → 点击「打开」→ 在弹窗再点「打开」**（或在「系统设置 → 隐私与安全性」底部点「仍要打开」），此后即可正常双击启动。 |
+| Windows x64 | [下载 ZIP](https://github.com/guangyu17/BNBU_Course_Helper/releases/download/v0.1.0/BNBU_Course_Helper-0.1.0-Win64.zip) | 完整解压后运行 `BNBU_Course_Helper.exe`，保留同目录的文件。 |
+| macOS · Apple 芯片 | [下载 ZIP](https://github.com/guangyu17/BNBU_Course_Helper/releases/download/v0.1.0/BNBU_Course_Helper-0.1.0-Mac-arm64.zip) | 解压后将应用拖入「应用程序」。此构建未附 Apple 开发者签名。 |
+| Android 8.0+ | 暂无正式包 | [从源码构建 APK](android/README.md#代码与构建)，需要 Android System WebView 105 或更新版本。 |
+
+[正式版更新说明](https://github.com/guangyu17/BNBU_Course_Helper/releases/tag/v0.1.0) · [SHA-256 校验文件](https://github.com/guangyu17/BNBU_Course_Helper/releases/download/v0.1.0/SHA256SUMS.txt)
 
 ## 快速上手
 
-1. **先跑一次离线演练**：打开软件后点击右上角 **体验示例 → 模拟提交 → 开始演练**，直观查看第一门课首选满员后自动切换备选班次的回执。
-2. **准备个人选课方案**：切回 **我的方案**，支持三种方式录入课程：
-   - **批量导入**：从表格粘贴或导入 CSV（常用表头：`课程代码,课程名称,班次,教师,上课时间,教室`；同时兼容旧版 `courseId,electiveTypeId,courseName` 三列表）。
-   - **从 MIS 直接读取**：进入 **学校 MIS** 登录后打开 **Course Registration → Course Selection**（如有 **Select Course / Item** 请先点开对应类别），点击右侧 **读取本页课程**，搜索并多选勾入方案。
-   - **手动添加 / 编辑**：可随时用上下箭头调整课程优先级，或点「设为首选」调整同组班次顺位。
-3. **手动辅助选课（半自动逐门核对）**：在 **学校 MIS** 右侧选择当前待选课程，点击 **在 MIS 定位班次**，核对左侧蓝色高亮行无误后点 **确认并提交一次**（可选自动确认同课号、同班次网页弹窗）。
+1. **保存账号，自动读取课表。** 打开「我的方案」，在桌面端的「抢课自动化」或安卓端的「定时选课」中保存 MIS 账号密码。三端都会自动登录并展示「实际课表」，空方案也能使用。以后启动客户端时自动刷新，已设置的定时任务优先。也可以不保存密码，直接在内置浏览器手动登录。
+2. **准备方案。** 支持手动添加、粘贴表格、导入 CSV。也可以打开 MIS 的 Course Registration → Course Selection，展开 Select Course / Item 对应类别，点击「读取本页课程」并勾选班次。同一课号的班次会放在一组，顺序可调整。
+3. **检查时间。** 点击「预览选后课表」，切换首选和备选班次，查看它们与已选课程的时间冲突。预览不会修改提交顺序，也不会向学校提交选课。
+4. **办理与核验。** 手动操作时点「在 MIS 定位班次」，核对高亮行后再点「确认并提交一次」。定时操作结束后自动刷新实际课表。仍待核验的班次，请在学校已选清单中逐项确认。
 
-## 到点自动办理与并发策略
+## 课表与记录
 
-在「我的方案」右侧的 **抢课自动化** 面板中，可在开选前把整套流程预先配好：
+开发版将原来的「模拟提交」替换为「课表与记录」（安卓端为「课表记录」）。
 
-1. **保存账号并试登录**：点击 **保存账号密码** 存入本机系统密钥库，随后点 **试登录**，确认助手能在 MIS 登录页自动填表并进入选课页。
-2. **设定北京时间开选时刻**：支持手动输入、一键点击 `09:00` / `13:00` 快捷预设或同步开选提醒时间（具体开选批次请以[当期教务通知](https://ar.bnbu.edu.cn/current_students/course_registration/Course_Selection.htm)为准）。
-3. **按需配置满员策略与并行页数**：
-   - **默认单次**：每门点一次，开选前 2 分钟自动登录预热，首选满员立即改点同组备选。
-   - **满员后继续抢**：可设总尝试次数（`2–500`）、提交方式（**直接重发学校表单** / **刷新页面后重新点击**）及直发模式下的每轮并发数（`1–6`）。
-   - **多课程并行页面**：可选 `1–4` 个 MIS 页面同时处理不同课程组（`1` 页即可在界面全程目视每一步）。
-4. **点击「武装自动化」**：顶部会出现蓝色运行状态横幅（支持在任意页面随时一键停止）。保持程序运行即可最小化窗口，**请勿退出软件**。
-5. **集中核验**：一轮执行完毕后，在 **学校 MIS → 集中核验** 打开学校正式已选清单，点击 **比对当前页** 核实结果，手动标记「已选上」或「已满员」；切换试选与正式选课或新学期前，可一键 **重置标记**。
+| 入口 | 查看内容 |
+| --- | --- |
+| 选课历史 | 按班次筛选成功、失败、待核验记录。仅点击或确认的班次保留为待核验，重置本机标记后仍可查看历史。 |
+| 选后预览 | 把方案叠加在最近一次读取的个人课表上。时段缺失的班次单列为「时间待补」，不参与冲突检查。 |
+| 实际课表 | 显示 [MIS 个人课表](https://mis.bnbu.edu.cn/mis/student/tts/timetable.do) 的课程、班次、教师、时段和教室。读取失败会保留上次课表和读取时间。 |
+
+**「读取本页课程」用于导入候选班次，「读取课表」用于核对已选课程。** 如需查看特定学期，先在「学校 MIS」切换到「个人课表」，选择学期并查询，再点「读取课表」。
+
+自动同步会先复用有效会话。会话过期时，用本机保存的账号登录一次，再读取个人课表。桌面端「试登录」和三端「读取课表」保留为手动刷新入口。若学校要求额外验证或拒绝登录，请在学校网页处理，或回到方案页更新账号密码。
+
+<p align="center">
+  <img src="./assets/readme/selection-preview.png" width="100%" alt="桌面端选后预览：切换备选班次并查看一周的课程安排">
+</p>
+
+<p align="center">
+  <img src="./assets/readme/selection-history.png" width="100%" alt="选课历史按班次列出成功、失败和待核验记录">
+</p>
+
+以上截图使用示例课程和离线测试数据。
+
+## 定时选课
+
+- **Windows / macOS**：在「抢课自动化」设置北京时间和满员处理方式，确认方案后点击「武装自动化」，切到「学校 MIS」并保持窗口可见。单次模式会在开选前约 2 分钟检查登录并加载选课页，多轮或多次尝试模式在到点时检查。已有有效会话会直接复用。具体时间以[当期教务通知](https://ar.bnbu.edu.cn/current_students/course_registration/Course_Selection.htm)为准。
+- **Android**：选择未来的开选时间，点击「进入 MIS 待选」。请保持应用在前台并打开课程列表。离开应用会停止定时任务。详见[安卓版说明](android/README.md)。
+- **结果核对**：满员时可切换同组备选。结果未知时保留待核验标记，避免重复提交。请在「学校 MIS → 集中核验」中比对学校已选清单，确认后标记结果。
+
+<p align="center">
+  <img src="./assets/readme/workflow.svg" width="100%" alt="桌面端流程：方案预览、校时、选课与核验">
+</p>
+
+## 本机数据
+
+桌面端通过 Electron `safeStorage` 加密密码，安卓端通过 Android Keystore 加密账号和密码。方案、历史和最近一次课表保存在本机。清除学校会话会保留已保存的账号；如需移除登录信息，请在账号旁点击「删除」。保存新账号会清除旧会话和旧课表，再同步新课表。方案与核验标记由本机共享，换账号或学期前请核对。
 
 <details>
 <summary><strong>导入格式规范与常见问题排查</strong></summary>
@@ -96,22 +86,20 @@
 
 ## 开发与构建
 
-环境要求：**Node.js 22.18+**。
+桌面端需要 Node.js 22.18 或更新版本。安卓端另需 JDK 21、Android SDK Platform 35 和 Build Tools 35.0.0。
 
 ```bash
-npm ci                 # 安装依赖
-npm run dev            # 仅预览前端界面（不含内置 MIS 浏览器）
-npm start              # 构建并启动完整 Electron 桌面端
-npm test               # 运行调度、校时、并发直发与导入逻辑单测
-npm run test:desktop   # 构建并运行隔离内存桩 Playwright 桌面端全链路测试
+npm ci
+npm run dev            # 前端预览，不含内置 MIS 浏览器
+npm start              # 启动 Electron 桌面端
+npm test               # 调度、导入、课表预览与历史核验测试
+npm run test:desktop   # 在隔离的离线学校页面上测试桌面端
+npm run package:win    # Windows x64 便携目录和 ZIP
+npm run package:mac    # macOS Apple Silicon 应用和 ZIP
+node android/build.mjs # 在 android/release/ 生成本机签名的 APK
 ```
 
-构建发行包（均输出至 `release/` 目录并附带 `.sha256` 校验文件）：
-
-```bash
-npm run package:win    # 构建 Windows x64 便携目录与 ZIP
-npm run package:mac    # 构建 macOS Apple Silicon (.app + 保留 Unix 符号链接与权限位的 ZIP)
-```
+桌面构建输出到 `release/`。各安装包均附 SHA-256 校验文件。安卓签名文件只保存在本机，更新安装需要沿用原签名。
 
 ## 致谢与开源许可
 
