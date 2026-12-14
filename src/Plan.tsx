@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowRight, ArrowUp, Bell, BookOpen, CalendarDays, Check, ChevronRight, Download, FileUp,
-  Plus, ListChecks, Pencil, Trash2, X, Split, TriangleAlert, Timer } from 'lucide-react'
-import { beijing, blankCourse, blankSlot, conflicts, countdown, expand, identity, move, scheduleText,
-  weekdays, without, type Course, type Reminder, type Space, type Workspace } from './model.ts'
+  Plus, ListChecks, Pencil, RotateCcw, Trash2, X, Split, TriangleAlert, Timer } from 'lucide-react'
+import { beijing, blankCourse, blankSlot, conflicts, countdown, emptySpace, expand, identity, move, overlaps,
+  scheduleText, slotText, weekdays, without, type Course, type Reminder, type Space, type Workspace } from './model.ts'
 import { download, parseCourses, planCsv, type Parsed } from './import.ts'
 import { editCourse, include } from './plan.ts'
 
@@ -24,7 +24,14 @@ function Editor({ initial, save, close, courses }: { initial: Course; save: (c: 
   return <Modal title={editing ? '编辑班次' : '添加一门课'} close={close}>
     <form className="stack" onSubmit={event => {
       event.preventDefault()
-      const next = { ...c, code: c.code.trim(), section: c.section.trim(), title: c.title.trim(), teacher: c.teacher.trim() }
+      const next = {
+        ...c,
+        code: c.code.trim(),
+        section: c.section.trim(),
+        title: c.title.trim(),
+        teacher: c.teacher.trim(),
+        slots: c.slots.map(s => ({ ...s, place: s.place.trim() })),
+      }
       if (!next.title) return warn('请填写课程名称。')
       if (c.code !== initial.code || c.section !== initial.section || c.title !== initial.title) next.misId = undefined
       if (courses.some(other => other.id !== next.id && identity(other) === identity(next))) return warn('清单中已有这个班次。')
@@ -35,10 +42,11 @@ function Editor({ initial, save, close, courses }: { initial: Course; save: (c: 
       <div className="fields">{([['code','课号','COMP2013'],['section','班次','1001'],['teacher','教师（选填）','教师姓名']] as const).map(([key,name,eg]) =>
         <label key={key}>{name}<input value={c[key]} placeholder={eg} maxLength={60} onChange={e => change({ ...c, [key]: e.target.value })}/></label>)}</div>
       <p className="muted">课号和班次用于在 MIS 精确定位。同一课号的其他班次会自动排为备选。</p>
-      {c.slots.map((s,i) => <div className="row" key={i}>
+      {c.slots.map((s,i) => <div className="row slot-row" key={i}>
         <select aria-label="星期" value={s.day} onChange={e => updateSlot(i,{day: Number(e.target.value)})}>{weekdays.map((d,j) => <option value={j} key={d}>{d}</option>)}</select>
         <input type="time" aria-label="上课时间" value={s.start} onChange={e=>updateSlot(i,{ start: e.target.value })}/>至
         <input type="time" aria-label="下课时间" value={s.end} onChange={e=>updateSlot(i,{ end: e.target.value })}/>
+        <input aria-label="教室" placeholder="教室（选填）" value={s.place} maxLength={40} onChange={e=>updateSlot(i,{ place: e.target.value })}/>
         <button type="button" aria-label="删除时段" className="icon" onClick={()=>change({...c, slots:c.slots.filter((_,j)=>i!==j)})}><X/></button>
       </div>)}
       <button type="button" className="text" onClick={()=>change({...c, slots:[...c.slots,blankSlot()]})}><Plus/>添加上课时间</button>
@@ -80,24 +88,60 @@ function Importer({ close, save }: {close: () => void; save: (data: Course[]) =>
 }
 
 export const markName = { pending: '待核验', done: '已核对选上', full: '已满员' }
-type Props = { space: Space; save: (s: Space)=>boolean; example: boolean; switchMode: ()=>void; rehearse: ()=>void;
-  portal: ()=>void; marks: Workspace['marks']; reminder: Reminder|null; setReminder: ()=>void; now: number
-  automation: ReactNode }
+export const markTone = { pending: 'amber', done: 'green', full: 'rose' } as const
 
-export function Plan({ space, save, example, switchMode, rehearse, portal, marks, reminder, setReminder, now, automation }: Props) {
+const placeText = (c: Course) => [...new Set(c.slots.map(s => s.place).filter(Boolean))].join(' / ')
+function clashDetail(a: Course, b: Course) {
+  for (const s of a.slots) {
+    for (const t of b.slots) {
+      if (overlaps(s, t)) return `${slotText(s)} 与 ${t.start}–${t.end}`
+    }
+  }
+  return ''
+}
+
+type Props = { space: Space; save: (s: Space)=>boolean; example: boolean; switchMode: ()=>void; rehearse: ()=>void;
+  portal: ()=>void; marks: Workspace['marks']; clearMarks?: ()=>boolean; reminder: Reminder|null; setReminder: ()=>void;
+  now: number; automation: ReactNode }
+
+export function Plan({ space, save, example, switchMode, rehearse, portal, marks, clearMarks, reminder, setReminder, now, automation }: Props) {
   const [editor, edit] = useState<Course>()
   const [importing, showImport] = useState(false)
   const { courses, plan } = space
   const groups = expand(space)
-  const primary = groups.map(g => g[0])
-  const clashes = conflicts(primary)
-  const incomplete = primary.filter(c=>!c.slots.length).length
+  // Check clashes across the effective candidate of each group (an accepted/pending class, or the
+  // first non-full option when the primary is already full), falling back to the primary.
+  const active = groups.map(g => g.find(c => marks[c.id] === 'done' || marks[c.id] === 'pending') ?? g.find(c => !marks[c.id]) ?? g[0])
+  const clashes = conflicts(active)
+  const incomplete = active.filter(c=>!c.slots.length).length
   const missing = courses.filter(c=>!c.misId && (!c.code || !c.section)).length
+  const markedCount = courses.filter(c => !!marks[c.id]).length
   const empty = !courses.length
+  const scheduledDays = weekdays
+    .map((day, d) => ({
+      day,
+      items: active.flatMap(c => c.slots.filter(s => s.day === d).map(s => ({ course: c, slot: s })))
+        .sort((a, b) => a.slot.start.localeCompare(b.slot.start)),
+    }))
+    .filter(d => d.items.length > 0)
+
   const submit = (data: Course[])=>{
     if (!save(include(space,data,marks))) return false
     showImport(false)
     return true
+  }
+  function resetAllMarks() {
+    if (!clearMarks) return
+    if (!confirm('清空全部本机核验标记？不会撤回学校已选记录。切换试选与正式选课或新学期前可使用。')) return
+    for (const c of courses) {
+      if (marks[c.id]) window.desktop?.release({ code: c.code, section: c.section, title: c.title, misId: c.misId })
+    }
+    clearMarks()
+  }
+  function clearPlan() {
+    if (markedCount > 0) return
+    if (!confirm('清空当前方案中的全部课程？不会操作学校记录。')) return
+    save({ ...emptySpace(), settings: space.settings, history: space.history })
   }
   return <main className="page">
     <div className="heading"><div><h1>{example ? '示例方案' : '我的选课方案'}</h1>
@@ -108,8 +152,17 @@ export function Plan({ space, save, example, switchMode, rehearse, portal, marks
     <div className="columns">
       <div className="stack">
         <section className="panel plan">
-          <div className="section-head"><h2><ListChecks/>课程清单</h2><span className="muted">{plan.length} 门课程　{courses.length - plan.length} 个备选</span>
-            {!empty && <button className="text right" onClick={()=>download('选课方案.csv',planCsv(groups))}><Download/>导出 CSV</button>}</div>
+          <div className="section-head">
+            <h2><ListChecks/>课程清单</h2>
+            <span className="muted">{plan.length} 门课程　{courses.length - plan.length} 个备选</span>
+            <div className="row right head-actions">
+              {!example && markedCount > 0 && clearMarks &&
+                <button className="text" onClick={resetAllMarks}><RotateCcw/>重置标记（{markedCount}）</button>}
+              {!empty && markedCount === 0 && !example &&
+                <button className="text muted-link" onClick={clearPlan}>清空清单</button>}
+              {!empty && <button className="text" onClick={()=>download('选课方案.csv',planCsv(groups))}><Download/>导出 CSV</button>}
+            </div>
+          </div>
           {empty ? <div className="empty">
             <div className="paper"><div/><div/><div><BookOpen/><i/><i/><i/><Check/></div></div>
             <h2>从第一门课开始</h2><p>填入课号和班次，或一次导入整张课程表。</p>
@@ -121,21 +174,37 @@ export function Plan({ space, save, example, switchMode, rehearse, portal, marks
             </div>
             <div className="grow">{group.map((c,j)=><div key={c.id} className="option">
               <div className="grow"><div className="row wrap"><strong>{c.title}</strong><span className={j?'tag grey':'tag'}>{j?'备选 '+j:'首选'}</span>
-                {marks[c.id] && <span className="tag amber">{markName[marks[c.id]]}</span>}</div>
-                <p className="detail">{[c.code || (c.misId?'ID '+c.misId:'课号待补'),c.section ? c.section+' 班' : '班次待补',c.teacher,scheduleText(c)].filter(Boolean).join('　')}</p>
+                {marks[c.id] && <span className={'tag ' + markTone[marks[c.id]]}>{markName[marks[c.id]]}</span>}</div>
+                <p className="detail">{[c.code || (c.misId?'ID '+c.misId:'课号待补'),c.section ? c.section+' 班' : '班次待补',c.teacher,scheduleText(c),placeText(c)].filter(Boolean).join('　')}</p>
               </div>
+              {j>1 && <button className="icon small" title="前移备选顺位" aria-label="前移备选顺位" onClick={()=>save({...space,plan:plan.map((g,k)=> k===i?move(g,j,j-1):g)})}><ArrowUp/></button>}
               {j>0 && <button className="text" onClick={()=>save({...space,plan:plan.map((g,k)=> k===i?move(g,j,0):g)})}>设为首选</button>}
-              <button className="icon small" title={marks[c.id]?'请先在 MIS 核验页解除标记':'编辑班次'} disabled={!!marks[c.id]} onClick={()=>edit(c)}><Pencil/></button>
+              <button className="icon small" title={marks[c.id]?'请先解除标记后再编辑':'编辑班次'} disabled={!!marks[c.id]} onClick={()=>edit(c)}><Pencil/></button>
               <button className="icon small" aria-label="删除班次" disabled={!!marks[c.id]} onClick={()=>{
                 if (confirm('从本地方案移除「'+c.title+' '+c.section+'」？不会操作学校记录。')) save({...space,courses:courses.filter(x=>x!==c),plan:without(plan,c.id)})
               }}><Trash2/></button>
             </div>)}</div>
           </div>)}
         </section>
-        {!empty && <section className="panel pad"><h2><CalendarDays/>首选时间检查</h2>
-          {clashes.map(({first,second})=><p className="warning" key={first.id+second.id}><TriangleAlert/>{first.title} 与 {second.title} 上课时间重叠。</p>)}
+        {!empty && <section className="panel pad stack-tight">
+          <h2><CalendarDays/>首选时间检查</h2>
+          {clashes.map(({first,second}) => {
+            const detail = clashDetail(first, second)
+            return <p className="warning" key={first.id+second.id}><TriangleAlert/>{first.title} 与 {second.title} 上课时间重叠{detail ? `（${detail}）` : ''}。</p>
+          })}
           {incomplete > 0 && <p className="muted">{incomplete} 门课时间待补，请在编辑班次中填写。</p>}
-          {!clashes.length && !incomplete && <p className="good">首选班次之间没有发现时间冲突。</p>}</section>}
+          {!clashes.length && !incomplete && <p className="good">首选班次之间没有发现时间冲突。</p>}
+          {scheduledDays.length > 0 && <div className="week-strip">
+            {scheduledDays.map(({ day, items }) => <div className="week-day" key={day}>
+              <b>{day}</b>
+              <div className="row wrap">
+                {items.map(({ course: c, slot: s }, idx) => <span className="week-pill" key={c.id + '-' + idx}>
+                  <em>{s.start}–{s.end}</em> {c.title}{c.section ? ` (${c.section})` : ''}{s.place ? ` · ${s.place}` : ''}
+                </span>)}
+              </div>
+            </div>)}
+          </div>}
+        </section>}
       </div>
       <aside className="stack">
         {automation}

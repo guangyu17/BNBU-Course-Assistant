@@ -8,10 +8,18 @@ export type Issue = 'held' | 'busy' | 'inactive' | 'changed' | 'invalid' | 'ambi
 type Inspection = Ready | { status: 'list'; rows: Info[] } | { status: Issue }
 
 export type VaultStatus = { available: boolean; account: string; locked: boolean }
-export type AutoPlan = { at: number; autoConfirm: boolean; space: unknown }
+// How a run repeats a class once the school page says it is full.
+//   rounds — how many times the class is attempted in total (1 = a single attempt)
+//   lanes  — how many copies of the same form go out at once from round two on
+//   mode   — 'replay' posts the form the page itself sent; 'reload' clicks again after a reload
+export type MarkMap = Record<string, 'done' | 'full' | 'pending'>
+export type Race = { enabled: boolean; rounds: number; lanes: number; mode: 'replay' | 'reload' }
+export type AutoPlan = { at: number; autoConfirm: boolean; login: boolean; space: unknown; marks?: MarkMap; race: Race; retries: number; pages: number }
+export type SavedPlan = { at: number; autoConfirm: boolean; login: boolean; race: Race; retries: number; pages: number; marks?: MarkMap }
 export type AutoEvent =
   | { kind: 'log'; line: string }
   | { kind: 'saved' }
+  | { kind: 'marks'; marks: MarkMap }
   | { kind: 'state'; phase: 'idle' | 'armed' | 'running'; at?: number; reason?: string }
 
 declare global {
@@ -35,7 +43,7 @@ declare global {
       auto: {
         arm(plan: AutoPlan): Promise<{ ok: boolean; error?: string }>
         stop(): Promise<{ ok: boolean }>
-        state(): Promise<{ running: boolean; plan: { at: number; autoConfirm: boolean } | null } | null>
+        state(): Promise<{ running: boolean; armed?: boolean; plan: SavedPlan | null } | null>
         reload(): Promise<boolean>
         observe(callback: (event: AutoEvent) => void): () => void
       }

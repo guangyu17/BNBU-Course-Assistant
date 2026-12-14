@@ -1,10 +1,10 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Check, ChevronRight, ClipboardCheck, Copy, Globe, Home, ListPlus,
-  LocateFixed, LockKeyhole, LogOut, MousePointerClick, RefreshCw, Search, TriangleAlert } from 'lucide-react'
+  LocateFixed, LockKeyhole, LogOut, MousePointerClick, RefreshCw, RotateCcw, Search, TriangleAlert } from 'lucide-react'
 import { blankCourse, identity, normalize, type Course, type Space, type Workspace } from './model.ts'
 import type { Info, Issue, PortalState, Ready, Site } from './desktop.d.ts'
 import { include, queue } from './plan.ts'
-import { markName } from './Plan.tsx'
+import { markName, markTone } from './Plan.tsx'
 
 const bridge = window.desktop
 const sites = { mis: 'MIS 选课', notice: '教务通知', timetable: '学校课表' }
@@ -61,9 +61,12 @@ export function School({space, marks, save, mark, setBusy, back}: Props) {
     })
     const resize = new ResizeObserver(layout)
     resize.observe(container)
+    const root = document.getElementById('root')
+    if (root) resize.observe(root)
+    window.addEventListener('resize', layout)
     layout()
     void bridge.portal('mis')
-    return ()=>{ session.current++; resize.disconnect(); stop(); bridge.cancelSelection(); bridge.showPortal(null) }
+    return ()=>{ session.current++; window.removeEventListener('resize', layout); resize.disconnect(); stop(); bridge.cancelSelection(); bridge.showPortal(null) }
   },[])
   useLayoutEffect(()=>{
     if (ready) document.querySelector('.ready')?.scrollIntoView({block:'nearest'})
@@ -156,6 +159,13 @@ export function School({space, marks, save, mark, setBusy, back}: Props) {
       note(value ? display(c)+'：已在本机标记为“'+markName[value]+'”。' : '已解除本机标记。')
     }
   }
+  function clearAllMarks() {
+    if (!confirm('清空全部本机核验标记？不会撤回学校已选记录。请先确认 MIS 中没有待处理的提交。')) return
+    for (const c of space.courses) {
+      if (marks[c.id]) bridge?.release({ code: c.code, section: c.section, title: c.title, misId: c.misId })
+    }
+    if (mark({})) note('已清空全部本机标记。')
+  }
   const copy = async (s:string)=>{
     try { await navigator.clipboard.writeText(s); note('已复制 '+s) } catch { note('请手动复制：'+s) }
   }
@@ -221,14 +231,18 @@ export function School({space, marks, save, mark, setBusy, back}: Props) {
           {!showList.length && <p>没有找到该课程。</p>}
         </>}
         {tab==='verify' && <>
-          <strong>请先在左侧打开 MIS 已选清单</strong>
+          <div className="row between">
+            <strong>请先在左侧打开 MIS 已选清单</strong>
+            {space.courses.some(c => marks[c.id]) &&
+              <button className="text small-link" disabled={working} onClick={clearAllMarks}><RotateCcw/>清空标记</button>}
+          </div>
           <p>比对课号和班次，不会发送选课请求。未匹配不等于失败；满员请以学校提示为准。</p>
           <button className="wide" disabled={!live||working||!groups.length} onClick={()=>inspect('verify')}><ClipboardCheck/>比对当前页</button>
           {groups.map(({group},i)=><div className="verify-group" key={group[0].id}>
             {group.map((c,j)=><div key={c.id}>
               <b>{j?'备选 '+j:i+1+'.'} {c.title}</b><small>{display(c)}</small>
-              <div className="row wrap"><span className={'tag '+(marks[c.id]==='done'?'green':'grey')}>{markName[marks[c.id]]||'未标记'}</span>
-                {matches && <small>{matches.includes(c.id)?'本页匹配':'本页未匹配'}</small>}</div>
+              <div className="row wrap"><span className={'tag '+(marks[c.id] ? markTone[marks[c.id]] : 'grey')}>{markName[marks[c.id]]||'未标记'}</span>
+                {matches && <small className={matches.includes(c.id)?'good':''}>{matches.includes(c.id)?'本页匹配':'本页未匹配'}</small>}</div>
               <div className="row wrap">
                 {!group.some(item=>marks[item.id]==='done'|| (item!==c && marks[item.id]==='pending')) && <>
                   <button className="chip" disabled={working} onClick={()=>reconcile(c,'done')}><Check/>已选上</button>

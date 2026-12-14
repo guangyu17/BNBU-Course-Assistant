@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="400" viewBox="0 0 1200 400" role="img" aria-labelledby="hero-title hero-desc">
+  <title id="hero-title">BNBU_Course_Helper · BNBU 选课助手</title>
+  <desc id="hero-desc">面向 BNBU 学生的 Windows 与 macOS 桌面选课助手：支持多志愿主备选规划、离线满员演练、服务器校时预热、满员原表单并发重发、多页并行处理与 MIS 隔离核验。</desc>
+
+  <!-- Outer card with self-contained light background so it stays crisp on both GitHub Light and Dark themes -->
+  <rect x="1" y="1" width="1198" height="398" rx="24" fill="#F7F9FE" stroke="#DFE7F4" stroke-width="2"/>
+
+  <!-- Subtle structural divider -->
+  <line x1="646" y1="36" x2="646" y2="364" stroke="#DFE7F4" stroke-width="1.5"/>
+
+  <!-- Left Column: Brand, Title, Promise, Metadata Pills -->
+  <g id="title-block" transform="translate(52, 44)">
+    <!-- Project Logo (native book.svg geometry) + Eyebrow -->
+    <g transform="translate(0, 0)">
+      <rect x="0" y="0" width="44" height="44" rx="12" fill="#245AF2"/>
+      <path fill="#FFFFFF" d="M8.5 12q6.5-1 12 3.8v18.8q-5.5-4.8-12-3.8zM35.5 12q-6.5-1-12 3.8v18.8q5.5-4.8 12-3.8z"/>
+      <path fill="#98CAFF" d="M23 13Q27 7.5 33.5 7.5v2.8q-5.5 0-10.5 4.7z"/>
+      <path fill="#245AF2" d="m25.8 22.4 1.9-1.9 1.9 1.9 3.8-4.7 1.9 1.9-5.7 6.6z"/>
+      <text x="58" y="19" fill="#245AF2" font-family="ui-monospace, 'Cascadia Mono', Consolas, SFMono-Regular, Menlo, monospace" font-size="16" font-weight="700" letter-spacing="0.6">BNBU DESKTOP COURSE HELPER</text>
+      <text x="58" y="39" fill="#586A86" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="17" font-weight="500">北师港浸大桌面选课规划与自动化核验工具</text>
+    </g>
+
+    <!-- Repository Name & Chinese Title -->
+    <text x="0" y="104" fill="#10214A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="45" font-weight="800" letter-spacing="-0.8">BNBU_Course_Helper</text>
+    <text x="0" y="144" fill="#245AF2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="26" font-weight="700">多志愿排课演练 · 到点校时抢课 · MIS 并排核验</text>
+
+    <!-- Concrete Value Lines -->
+    <text x="0" y="192" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="20" font-weight="500">先在本机排好首选与备选、检查冲突并离线演练满员换班；</text>
+    <text x="0" y="224" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="20" font-weight="500">开选前自动校时登录，满员支持原表单多路直发与多页并行。</text>
+
+    <!-- Metadata / Platform Pills -->
+    <g transform="translate(0, 262)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18" font-weight="600">
+      <rect x="0" y="0" width="136" height="38" rx="9" fill="#FFFFFF" stroke="#D4E0F2" stroke-width="1.5"/>
+      <text x="68" y="25" text-anchor="middle" fill="#10214A">Windows x64</text>
+
+      <rect x="148" y="0" width="154" height="38" rx="9" fill="#FFFFFF" stroke="#D4E0F2" stroke-width="1.5"/>
+      <text x="225" y="25" text-anchor="middle" fill="#10214A">macOS arm64</text>
+
+      <rect x="314" y="0" width="146" height="38" rx="9" fill="#EDF3FF" stroke="#BDD1FF" stroke-width="1.5"/>
+      <text x="387" y="25" text-anchor="middle" fill="#2053C5">系统密钥库加密</text>
+
+      <rect x="472" y="0" width="94" height="38" rx="9" fill="#E6F8F0" stroke="#B6E8D3" stroke-width="1.5"/>
+      <text x="519" y="25" text-anchor="middle" fill="#087557">v0.1.0</text>
+    </g>
+  </g>
+
+  <!-- Right Column: Project-Native Mechanism Specimen (Priority Queue + Server Clock + Fallback) -->
+  <g id="project-proof" transform="translate(676, 36)">
+    <rect x="0" y="0" width="480" height="328" rx="18" fill="#FFFFFF" stroke="#DFE7F4" stroke-width="1.5"/>
+
+    <!-- Specimen Header Bar -->
+    <rect x="0" y="0" width="480" height="54" rx="18" fill="#F1F6FF"/>
+    <rect x="0" y="36" width="480" height="18" fill="#F1F6FF"/>
+    <line x1="0" y1="54" x2="480" y2="54" stroke="#DFE7F4" stroke-width="1.5"/>
+
+    <circle cx="24" cy="27" r="6" fill="#245AF2"/>
+    <text x="40" y="33" fill="#10214A" font-family="ui-monospace, 'Cascadia Mono', Consolas, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700">09:00:00 · 校时 Δ0.0s</text>
+
+    <rect x="318" y="13" width="144" height="28" rx="7" fill="#FFF3DB"/>
+    <text x="390" y="33" text-anchor="middle" fill="#965006" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="17" font-weight="700">执行中 · 2 页并行</text>
+
+    <!-- Group 01: Primary Full -> Immediate Backup Promotion -->
+    <g transform="translate(20, 70)">
+      <!-- Order Badge 01 -->
+      <rect x="0" y="4" width="40" height="34" rx="9" fill="#F1F6FF"/>
+      <text x="20" y="27" text-anchor="middle" fill="#245AF2" font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace" font-size="18" font-weight="700">01</text>
+
+      <!-- Primary Row (Full) -->
+      <text x="54" y="24" fill="#10214A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="20" font-weight="700">数据结构与算法</text>
+      <text x="54" y="48" fill="#586A86" font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace" font-size="17">COMP2013 · 1001 班 · 周一 09:00</text>
+
+      <rect x="292" y="6" width="56" height="26" rx="6" fill="#EDF3FF"/>
+      <text x="320" y="25" text-anchor="middle" fill="#2053C5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="16" font-weight="600">首选</text>
+
+      <rect x="356" y="6" width="84" height="26" rx="6" fill="#FDECEE"/>
+      <text x="398" y="25" text-anchor="middle" fill="#9F2A37" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="16" font-weight="700">已满员</text>
+
+      <!-- Handoff Arrow & Explanation -->
+      <path d="M70 58 V76 H86" fill="none" stroke="#245AF2" stroke-width="2" stroke-linecap="round"/>
+      <text x="94" y="81" fill="#245AF2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="17" font-weight="600">首选满员 → 同轮自动改试备选班次</text>
+
+      <!-- Backup Row (Active / Accepted) -->
+      <rect x="50" y="94" width="390" height="64" rx="11" fill="#F4F8FF" stroke="#245AF2" stroke-width="1.5"/>
+      <text x="66" y="121" fill="#10214A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="19" font-weight="700">数据结构与算法</text>
+      <text x="66" y="145" fill="#30466D" font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace" font-size="17">COMP2013 · 1002 班 · 周二 10:00</text>
+
+      <rect x="266" y="106" width="68" height="26" rx="6" fill="#FFFFFF" stroke="#D4E0F2"/>
+      <text x="300" y="124" text-anchor="middle" fill="#536681" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="16" font-weight="600">备选 1</text>
+
+      <rect x="342" y="106" width="84" height="26" rx="6" fill="#E6F8F0"/>
+      <text x="384" y="124" text-anchor="middle" fill="#087557" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="16" font-weight="700">已受理</text>
+    </g>
+
+    <line x1="20" y1="244" x2="460" y2="244" stroke="#DFE7F4" stroke-width="1"/>
+
+    <!-- Group 02: Pending Freeze Rule -->
+    <g transform="translate(20, 258)">
+      <rect x="0" y="4" width="40" height="34" rx="9" fill="#F1F6FF"/>
+      <text x="20" y="27" text-anchor="middle" fill="#245AF2" font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace" font-size="18" font-weight="700">02</text>
+
+      <text x="54" y="23" fill="#10214A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="20" font-weight="700">影像叙事</text>
+      <text x="54" y="47" fill="#586A86" font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace" font-size="17">COMM1023 · 1001 班 · 先记待核验再点击</text>
+
+      <rect x="346" y="6" width="94" height="26" rx="6" fill="#FFF3DB"/>
+      <text x="393" y="25" text-anchor="middle" fill="#965006" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="16" font-weight="700">待核验</text>
+    </g>
+  </g>
+</svg>

@@ -54,7 +54,9 @@ nav .current:after{content:"";position:absolute;inset:auto 10px -1px;height:3px;
 .window-controls button:last-child:hover{background:#db3546;color:white}
 .window-controls button:nth-child(2) svg{width:14px;height:14px}
 .banner,[role=alert],.warning{color:#a24d0c;font-size:14px}
-.banner{text-align:center;background:#fff4df;padding:6px}
+.banner{display:flex;align-items:center;justify-content:center;gap:12px;background:#fff4df;padding:6px clamp(16px,3vw,44px);border-bottom:1px solid #f2dec0;min-width:0}
+.banner-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.banner .chip{height:27px;padding:0 10px;font-size:12px;background:white}
 .page{overflow:auto;flex:1;padding:30px clamp(28px,5vw,80px) 40px;scrollbar-gutter:stable both-edges}
 .heading,.columns{max-width:1320px;margin:auto}
 .heading{margin-bottom:26px;gap:24px}
@@ -67,6 +69,15 @@ nav .current:after{content:"";position:absolute;inset:auto 10px -1px;height:3px;
 .pad>.wide{margin-top:18px}
 .section-head{min-height:67px;border-bottom:1px solid var(--line);padding:14px 23px;gap:16px}
 .section-head .text{align-self:center}
+.head-actions{gap:14px}
+.muted-link{color:var(--muted)!important}
+.slot-row select{width:92px;flex:none}
+.slot-row input[type=time]{width:118px;flex:none}
+.week-strip{display:flex;flex-direction:column;gap:8px;margin-top:6px;padding-top:12px;border-top:1px solid var(--line)}
+.week-day{display:grid;grid-template-columns:46px minmax(0,1fr);align-items:baseline;gap:8px;font-size:13px}
+.week-day>b{color:var(--muted);font-weight:600}
+.week-pill{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:7px;background:var(--soft);border:1px solid var(--line);color:var(--ink);font-size:13px}
+.week-pill em{font:600 12px Consolas,monospace;color:var(--blue);font-style:normal}
 .empty{min-height:clamp(330px,52vh,545px);display:flex;align-items:center;justify-content:center;padding:28px 22px 38px;flex-direction:column;gap:10px;text-align:center}
 .empty>svg{color:var(--blue);width:38px;height:38px;margin-bottom:12px}
 .empty h2{font-size:21px}
@@ -99,6 +110,7 @@ nav .current:after{content:"";position:absolute;inset:auto 10px -1px;height:3px;
 .grey{color:#536681;background:#f1f4f8}
 .amber{color:#965006;background:#fff3db}
 .green{color:#087557;background:#e6f8f0}
+.rose{color:#9f2a37;background:#fdecee}
 .good{color:#087557}
 .detail,.receipt p{margin-top:5px}
 .warning svg{margin-right:6px}
@@ -151,19 +163,24 @@ dialog>*+*{margin-top:16px}
 .search input:not([type=checkbox]){padding-left:34px}
 .spin{animation:rotate 1s linear infinite}
 @keyframes rotate{to{transform:rotate(360deg)}}
-.auto .timer{font-size:24px;margin-top:0}
-.auto{min-width:0}
-.auto h2,.cred strong{display:flex;align-items:center;gap:7px}
+.auto .timer{font-size:24px;margin-top:2px}
+.auto{min-width:0;gap:14px}
+.auto h2,.cred strong,.race-card strong{display:flex;align-items:center;gap:7px}
 .auto .row{min-width:0}
 .auto .text{flex:none}
-.cred{border:1px solid var(--line);border-radius:12px;background:var(--soft);padding:12px 13px;display:flex;flex-direction:column;gap:10px}
-.cred strong{font-size:14px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.stack-tight{display:flex;flex-direction:column;gap:8px;min-width:0}
+.two-col{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.presets{gap:6px}
+.active-chip{border-color:var(--blue);color:var(--blue);background:var(--tint)}
+.small-link{font-size:12px;padding:0}
+.cred,.race-card{border:1px solid var(--line);border-radius:12px;background:var(--soft);padding:12px 13px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.cred strong,.race-card strong{font-size:14px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
 .cred .row{gap:8px}
 .cred .row .wide{flex:1}
 .cred button,.auto button{white-space:nowrap}
 .autolog{font:12px/1.6 Consolas,"Microsoft YaHei UI",monospace;background:#f4f7fd;border:1px solid var(--line);border-radius:10px;padding:9px 11px;max-height:174px;overflow-y:auto;color:#2f4463}
 .autolog b{color:var(--muted);font-weight:500;margin-right:6px}
-.auto-banner{background:#eaf1ff;color:#1c47b5;font-weight:500}
+.auto-banner{justify-content:space-between;background:#eaf1ff;color:#1c47b5;font-weight:500;border-bottom-color:#d2e1ff}
 @media(max-width:1150px){
   .page{padding:24px 22px 35px}
   .columns{gap:18px}

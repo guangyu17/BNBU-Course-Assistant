@@ -36,6 +36,7 @@ const appFiles = [
   'desktop/preload.cjs',
   'desktop/selection.cjs',
   'desktop/autopilot.cjs',
+  'desktop/clock.cjs',
   'desktop/vault.cjs',
   'LICENSE',
   'NOTICE',
@@ -55,7 +56,7 @@ async function buildAsar() {
   const archive = path.join(stage, 'app.asar')
   await createPackage(src, archive)
   const entries = listPackage(archive).map(file => file.replaceAll('\\', '/'))
-  for (const file of [main, 'desktop/selection.cjs', 'desktop/autopilot.cjs', 'desktop/vault.cjs', 'dist/index.html', 'dist/icon.png']) {
+  for (const file of [main, 'desktop/selection.cjs', 'desktop/autopilot.cjs', 'desktop/clock.cjs', 'desktop/vault.cjs', 'dist/index.html', 'dist/icon.png']) {
     if (!entries.includes('/' + file)) throw Error('归档缺少 ' + file)
   }
   return archive
@@ -162,7 +163,11 @@ function crc32(buffer) {
 // A zip entry cannot carry a Windows junction faithfully (`readlink` would return an absolute
 // Windows path), so the original relative targets from Electron's own archive are handed to the
 // walker directly and the local junctions exist only so the build can traverse the tree.
-async function walk(root, prefix = '', known = new Map()) {
+//
+// Executable bits have the same problem: Windows reports every file as 0644 and a widened
+// `stat().mode` that says nothing about Unix bits. The truth is the permission string in
+// Electron's archive (`Attributes = -rwxr-xr-x`), so it is passed in as `modes` and wins.
+async function walk(root, prefix = '', known = new Map(), modes = new Map()) {
   const out = []
   for (const entry of await readdir(root, { withFileTypes: true })) {
     const full = path.join(root, entry.name)
@@ -180,10 +185,12 @@ async function walk(root, prefix = '', known = new Map()) {
     }
     if (info.isDirectory()) {
       out.push({ name: rel + '/', dir: true })
-      out.push(...await walk(full, rel, known))
+      out.push(...await walk(full, rel, known, modes))
     } else if (info.isFile()) {
-      // .app bundles keep the exec bit; record it so the archive extracts runnable.
-      out.push({ name: rel, data: await readFile(full), mode: info.mode & 0o111 ? 0o100755 : 0o100644 })
+      // Prefer the archived Unix mode; fall back to Windows' idea of the bits.
+      const archived = modes.get(rel)
+      const mode = archived ?? (info.mode & 0o111 ? 0o100755 : 0o100644)
+      out.push({ name: rel, data: await readFile(full), mode })
     }
   }
   return out
@@ -249,17 +256,29 @@ function zipStore(files, folder) {
   return Buffer.concat([...parts, centralBuf, end])
 }
 
-// Reads symlink entries out of a zip via 7-Zip's machine-readable listing.
+// Reads the Unix metadata out of a zip via 7-Zip's machine-readable listing.
 //
 // 7-Zip does not emit a `Symbolic Link = ` field for zip archives. Instead a link shows up as
 //   Attributes =  lrwxr-xr-x      (Unix permission string, first char `l`)
 //   Size = <n>                    (the length of the target text)
 //   Method = Store                (links are never compressed)
-// The target itself is the entry payload, so it must be read back out of the archive, not from
-// the listing. `list -p` mode would be needed for that, which 7-Zip lacks; the target can be
-// recovered from the raw zip instead. For Electron the only links are `Versions/Current ->
-// A`, a fixed convention, so the target is derived from the path rather than read.
-async function readSymlinks(zipPath) {
+// The target itself is the entry payload. For Electron the only links are `Versions/Current ->
+// A`, a fixed convention, so the target is derived from the path rather than read back.
+//
+// The same `Attributes` line is the only place the exec bit survives a Windows build, so every
+// regular file's mode is collected here too and replayed into the output archive.
+function unixMode(attributes) {
+  const text = (attributes ?? '').trim()
+  const match = /^([-dl])[rwxsStT-]{9}$/.exec(text)
+  if (!match) return null
+  const perm = text.slice(1)
+  const bit = (index, value) => perm[index] === '-' || perm[index] === 'S' || perm[index] === 'T' ? 0 : value
+  return bit(0, 0o400) | bit(1, 0o200) | bit(2, 0o100)
+    | bit(3, 0o040) | bit(4, 0o020) | bit(5, 0o010)
+    | bit(6, 0o004) | bit(7, 0o002) | bit(8, 0o001)
+}
+
+async function readArchiveIndex(zipPath) {
   const list = execFileSync(path7za, ['l', '-slt', '-ba', zipPath], { encoding: 'utf8', maxBuffer: 64 << 20 })
   const records = []
   let current = {}
@@ -271,15 +290,23 @@ async function readSymlinks(zipPath) {
     current[line.slice(0, at).trim()] = line.slice(at + 3).trim()
   }
   flush()
-  const isLink = record => /^\s*[a-z-]*l[a-z-]{8}/i.test(record.Attributes ?? '')
-  return records
-    .filter(record => isLink(record) && record.Path && record.Folder !== '+')
-    .map(record => {
-      const rel = record.Path.replaceAll('\\', '/')
-      // Electron's bundles only ever alias `Versions/Current` to the sole version directory.
-      const target = /\/Versions\/Current$/.test(rel) ? 'A' : path.posix.basename(record.Path).replace(/\\/g, '/')
-      return { path: rel, target }
-    })
+
+  const links = []
+  const modes = new Map()
+  for (const record of records) {
+    if (!record.Path || record.Folder === '+') continue
+    const rel = record.Path.replaceAll('\\', '/')
+    const attr = (record.Attributes ?? '').trim()
+    const mode = unixMode(attr)
+    if (mode === null) continue
+    if (/^l/.test(attr)) {
+      const target = /\/Versions\/Current$/.test(rel) ? 'A' : path.posix.basename(rel)
+      links.push({ path: rel, target })
+      continue
+    }
+    modes.set(rel, (/^d/.test(attr) ? 0o040000 : 0o100000) | mode)
+  }
+  return { links, modes }
 }
 
 async function restoreSymlinks(root, links) {
@@ -306,9 +333,10 @@ async function buildMac() {
   const unpacked = path.join(stage, 'electron')
   await mkdir(unpacked)
   // 7-Zip cannot create Unix symlinks from a Windows host: the entries land as empty files or
-  // vanish outright (the framework version aliases). Read the link table first, extract, then
+  // vanish outright (the framework version aliases). Read the metadata first, extract, then
   // rebuild every link by hand so the .app stays structurally identical to Electron's own.
-  const links = await readSymlinks(zipPath)
+  // The same table carries each file's Unix mode, which Windows cannot reproduce.
+  const { links, modes } = await readArchiveIndex(zipPath)
   execFileSync(path7za, ['x', '-tzip', '-bso0', '-y', zipPath, '-o' + unpacked])
   await restoreSymlinks(unpacked, links)
   const bundleSrc = path.join(unpacked, 'Electron.app')
@@ -335,9 +363,17 @@ async function buildMac() {
   const app = path.join(stage, folder + '.app')
   await rename(bundleSrc, app)
   // Helper apps inside Frameworks keep their own names; only the top-level bundle is renamed.
-  // Electron's archive lists paths under `Electron.app/...`, so re-root the link table.
-  const known = new Map(links.map(({ path: rel, target }) => [rel.replace(/^Electron\.app\//, ''), target]))
-  const files = await walk(app, '', known)
+  // Electron's archive lists paths under `Electron.app/...`, so re-root both tables.
+  const rebase = rel => rel.replace(/^Electron\.app\//, '')
+  const known = new Map(links.map(({ path: rel, target }) => [rebase(rel), target]))
+  const archived = new Map([...modes].map(([rel, mode]) => [rebase(rel), mode]))
+  // The executable was called `Electron` in the archive and is `productName` now.
+  const renamed = archived.get('Contents/MacOS/Electron')
+  if (renamed) archived.set(`Contents/MacOS/${productName}`, renamed)
+  archived.set('Contents/Info.plist', 0o100644)
+  archived.delete('Contents/MacOS/Electron')
+
+  const files = await walk(app, '', known, archived)
   const zip = path.join(stage, folder + '.zip')
   await writeFile(zip, zipStore(files, path.basename(app)))
   execFileSync(path7za, ['t', '-bso0', zip], { cwd: stage })

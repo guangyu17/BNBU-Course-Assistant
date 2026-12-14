@@ -25,11 +25,25 @@ function restoreAutomation(): AutoConfig {
     if (raw) {
       const data = JSON.parse(raw)
       if (data && typeof data === 'object') {
-        return { at: Number(data.at) || null, autoConfirm: data.autoConfirm !== false, login: data.login !== false }
+        const race = data.race && typeof data.race === 'object' ? data.race : {}
+        const autoConfirm = data.autoConfirm !== false
+        return {
+          at: Number(data.at) || null,
+          autoConfirm,
+          login: data.login !== false,
+          race: {
+            enabled: race.enabled === true,
+            rounds: Number(race.rounds) > 0 ? Number(race.rounds) : 100,
+            lanes: Number(race.lanes) > 0 ? Number(race.lanes) : 3,
+            mode: race.mode === 'reload' ? 'reload' : 'replay',
+          },
+          retries: Number(data.retries) > 0 ? Number(data.retries) : 1,
+          pages: Number(data.pages) > 0 ? Number(data.pages) : 1,
+        }
       }
     }
   } catch { /* an unreadable record falls back to an empty one */ }
-  return { at: null, autoConfirm: true, login: true }
+  return { at: null, autoConfirm: true, login: true, race: { enabled: false, rounds: 100, lanes: 3, mode: 'replay' }, retries: 1, pages: 1 }
 }
 
 function restore(): Workspace {
@@ -54,6 +68,9 @@ function App() {
   const [error,warn] = useState('')
   const [auto,setAuto] = useState(restoreAutomation)
   const [phase,setPhase] = useState<AutoPhase>('idle')
+  const phaseRef = useRef<AutoPhase>('idle')
+  phaseRef.current = phase
+  const syncedPlan = useRef(false)
   const [logs,setLogs] = useState<AutoLog[]>([])
   const example = ws.scope==='example'
   const reminder = ws.reminder
@@ -83,19 +100,32 @@ function App() {
     if (page==='mis') show('plan')
     edit(true)
   }
-  // The scheduler holds its own copy of the plan, so it is refreshed whenever the plan or the
-  // marks change while armed. It never re-reads the renderer store on its own.
+  // The scheduler holds its own copy of the plan, so it is refreshed whenever the plan, the
+  // marks, or the switches change while armed. It never re-reads the renderer store on its own.
+  function buildAutoPlan(config: AutoConfig = auto) {
+    return {
+      at: config.at!,
+      autoConfirm: config.autoConfirm,
+      login: config.login,
+      space: latest.current.personal,
+      marks: latest.current.marks,
+      race: { ...config.race },
+      retries: config.retries,
+      pages: config.pages,
+    }
+  }
   async function pushPlan() {
     const bridge = window.desktop
     if (!bridge || !auto.at) return
-    await bridge.auto.arm({ at: auto.at, autoConfirm: auto.autoConfirm, space: latest.current.personal })
+    await bridge.auto.arm(buildAutoPlan())
   }
   async function arm() {
     const bridge = window.desktop
     if (!bridge) { warn('自动化需要桌面版。'); return }
     if (!auto.at) { warn('请先设置开选时间。'); return }
-    const result = await bridge.auto.arm({ at: auto.at, autoConfirm: auto.autoConfirm, space: latest.current.personal })
+    const result = await bridge.auto.arm(buildAutoPlan())
     if (!result.ok) { warn(result.error || '武装失败'); return }
+    warn('')
     setPhase('armed')
     setLogs([{ at: Date.now(), line: '已武装，保持软件运行即可。' }])
   }
@@ -121,11 +151,23 @@ function App() {
   useEffect(()=>{
     const bridge = window.desktop
     if (!bridge) return
+    const syncMarks = (incoming?: Workspace['marks']) => {
+      if (!incoming) return
+      const valid = new Set(latest.current.personal.courses.map(c => c.id))
+      const patch = Object.fromEntries(Object.entries(incoming).filter(([id]) => valid.has(id)))
+      if (Object.keys(patch).length) commit({ marks: { ...latest.current.marks, ...patch } })
+    }
     const off = bridge.auto.observe(e => {
       if (e.kind === 'state') setPhase(e.phase)
-      if (e.kind === 'log') setLogs(prev => [...prev, { at: Date.now(), line: e.line }].slice(-80))
+      else if (e.kind === 'log') setLogs(prev => [...prev, { at: Date.now(), line: e.line }].slice(-80))
+      else if (e.kind === 'marks') syncMarks(e.marks)
     })
-    void bridge.auto.state().then(s => { if (s?.running) setPhase('running') })
+    void bridge.auto.state().then(s => {
+      if (!s) return
+      if (s.running) setPhase('running')
+      else if (s.armed) setPhase('armed')
+      syncMarks(s.plan?.marks)
+    })
     return off
   },[])
   // A run started by the scheduler or restored after a restart still shows its progress, even
@@ -135,8 +177,9 @@ function App() {
     setLogs([{ at: Date.now(), line: phase === 'running' ? '自动化正在执行，请保持软件运行。' : '自动化已武装，等待开选时间。' }])
   },[phase])
   useEffect(()=>{
-    if (auto.at && phase === 'armed') void pushPlan()
-  },[ws, auto.at, phase])
+    if (!syncedPlan.current) { syncedPlan.current = true; return }
+    if (auto.at && phaseRef.current === 'armed') void pushPlan()
+  },[ws.personal, ws.marks, auto])
   useEffect(()=>{
     if (openAfterTask.current && !busy && !editing && !document.querySelector('dialog[open]')) {
       openAfterTask.current = false
@@ -172,14 +215,21 @@ function App() {
         ['minimize','最小化',Minus],['maximize','最大化或还原',Square],['close','退出',X],
       ] as const).map(([id,name,Icon])=><button aria-label={name} key={id} onClick={()=>window.desktop!.window(id)}><Icon/></button>)}</div>}
     </header>
-    {error && <div className="banner" role="alert">{error}</div>}
-    {phase!=='idle' && <div className={'banner auto-banner'} role="status">抢课自动化{phase==='armed'?'已武装':'正在执行'}{left?' · 距开始 '+left:''}；请保持软件运行，可最小化。</div>}
+    {error && <div className="banner" role="alert"><span className="banner-text">{error}</span><button className="chip" onClick={()=>warn('')}>关闭</button></div>}
+    {phase!=='idle' && <div className="banner auto-banner" role="status">
+      <span className="banner-text">抢课自动化{phase==='armed'?'已武装':'正在执行'}{left?' · 距开始 '+left:''}{logs.length ? ' · '+logs[logs.length-1].line : '；请保持软件运行，可最小化。'}</span>
+      <div className="row">
+        {page!=='mis' && phase==='running' && <button className="chip" onClick={()=>go('mis')}>查看 MIS</button>}
+        <button className="chip" onClick={stopAuto}>停止自动化</button>
+      </div>
+    </div>}
     {page==='plan' && <Plan space={ws[ws.scope]} save={save} example={example} now={now} marks={example?{}:ws.marks}
+      clearMarks={()=>commit({marks:{}})}
       switchMode={()=>commit({scope:example?'personal':'example'})} rehearse={()=>go('trial')} portal={()=>go('mis')}
       reminder={reminder} setReminder={openReminder}
       automation={example ? null : <AutomationPanel space={ws.personal} marks={ws.marks} config={auto} save={saveAuto}
-        phase={phase} left={left} log={logs} onArm={arm} onStop={stopAuto} onSignIn={signInNow}
-        setLog={setLogs} setPhase={setPhase}/>}/>}
+        reminder={reminder} now={now} phase={phase} left={left} log={logs} onArm={arm} onStop={stopAuto} onSignIn={signInNow}
+        clearLog={()=>setLogs([])}/>}/>}
     {page==='trial' && <Rehearsal key={ws.scope} space={ws[ws.scope]} save={save} example={example} back={()=>go('plan')}
       sample={()=>commit({scope:'example'})} setBusy={lock}/>}
     {page==='mis' && <School space={ws.personal} marks={ws.marks} save={space=>commit({personal:space})}

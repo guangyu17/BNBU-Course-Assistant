@@ -3,6 +3,7 @@ dist/
 release/
 artifacts/
 .tools/
+.workbuddy/
 .taste-skill/
 .tmp_*
 *.log

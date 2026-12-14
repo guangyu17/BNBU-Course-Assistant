@@ -1,6 +1,54 @@
 const { randomUUID } = require('node:crypto')
 const { setTimeout: wait } = require('node:timers/promises')
 
+// The school's selection endpoint, as the page itself posts it. A recorded request is only
+// replayed when it is a POST to exactly this path on this origin.
+const SELECT_PATH = '/mis/student/es/select.do'
+const SCHOOL_ORIGIN = 'https://mis.bnbu.edu.cn'
+// The service answers in the page's own vocabulary. Only these answers decide anything; any
+// other body is an unknown result and the class is left for the student to check.
+const FULL = /已满|满员|名额不足|没有可用名额|无可用名额|人数上限|FULL|NOLONGERAVAILABLE|ATCAPACITY/i
+const DONE = /成功|已选上|已经选|SUCCESS|ENROLLED|HASBEENADDED/i
+
+function replayable(request, item) {
+  if (!request || typeof request.url !== 'string' || String(request.method).toUpperCase() !== 'POST') return false
+  let url
+  try { url = new URL(request.url) } catch { return false }
+  if (url.origin !== SCHOOL_ORIGIN || url.pathname !== SELECT_PATH) return false
+  const parts = request.body
+  if (!Array.isArray(parts) || parts.length !== 1 || !parts[0]?.bytes) return false
+  // The recorded form must name the very class this ticket was prepared for, so a stale request
+  // from an earlier class can never be sent on behalf of this one.
+  const text = Buffer.from(parts[0].bytes).toString('utf8')
+  if (!/(^|&)id=/.test(text) || !/(^|&)electiveTypeId=/.test(text)) return false
+  if (item.misId && !text.includes(encodeURIComponent(item.misId)) && !text.includes(item.misId)) return false
+  item.outbound = { url: request.url, body: Buffer.from(parts[0].bytes) }
+  return true
+}
+
+async function post(browser, item) {
+  const response = await browser.fetch(item.url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: item.body,
+    credentials: 'include',
+    redirect: 'manual',
+  }).catch(() => null)
+  if (!response) return { status: 'pending' }
+  const text = await response.text().catch(() => '')
+  return { status: response.status, text: text.slice(0, 4000) }
+}
+
+// Reads the service's answer out of its own body. A redirect, an empty body or a server error is
+// not an answer: the request was taken but nothing said how it ended, so the class stays pending
+// and is never submitted again on the strength of a guess.
+function interpret(answer) {
+  const { status, text } = answer
+  if (FULL.test(text)) return 'full'
+  if (DONE.test(text)) return 'chosen'
+  return 'pending'
+}
+
 // Standalone function serialized into an isolated world. The renderer cannot supply JS, selectors or URLs.
 function schoolPage(op, args) {
   const origin = 'https://mis.bnbu.edu.cn'
@@ -111,6 +159,22 @@ function schoolPage(op, args) {
     positive[0].click()
     return fail('confirmed')
   }
+  // --- Outcome ---------------------------------------------------------------
+  // After our click the school page states its own result: a notice box, a dialog, or the row
+  // itself. Only that rendered statement is read. A "full" verdict for the class just clicked
+  // is what lets the scheduler move on to the backup in the same second.
+  if (op === 'outcome') {
+    if (state && (state.ticket !== args.ticket || state.phase !== 'clicked')) return fail('waiting')
+    const full = /已满|满员|名额不足|没有可用名额|无可用名额|人数上限|CLASSISFULL|COURSEISFULL|CLASSFULL|COURSEFULL|ISFULL|NOLONGERAVAILABLE|ATCAPACITY/i
+    const success = /成功|已选上|已经选|SUCCESS|ENROLLED|ENROLLED|HASBEENADDED/i
+    const parts = dialogs.map(box => box.innerText)
+    parts.push(...docs.flatMap(doc => all(doc, '[role="alert"],[role="status"],.alert,.message,.msg,.tip,.notice,.layui-layer-content').map(el => el.innerText)))
+    if (state && state.row.innerText !== state.text) parts.push(state.row.innerText)
+    const text = parts.filter(t => t && t.length < 600).join('\n')
+    if (full.test(text)) return { status: 'full', text: text.slice(0, 200) }
+    if (success.test(text)) return { status: 'chosen', text: text.slice(0, 200) }
+    return fail('waiting')
+  }
   if (dialogs.length || docs.some(doc => all(doc, 'input[type=password]').length)) return fail('blocked')
   const codeHeader = /^(COURSECODE|SUBJECTCODE|COURSEID|COURSENO|课程编号|课程代码|课程号|课号)$/
   const sectionHeader = /^(CLASS|CLASSNO|CLASSCODE|SECTION|SECTIONNO|SESSION|SESSIONNO|GROUP|教学班|班别|班级|班号|班次|组别)$/
@@ -199,7 +263,7 @@ function schoolPage(op, args) {
   return fail('clicked')
 }
 
-function selectionController(active) {
+function selectionController(active, nativeNotice, taken) {
   let prepared
   let busy = false
   let epoch = 0
@@ -264,25 +328,72 @@ function selectionController(active) {
     async submit(ticket, autoConfirm) {
       const item = prepared
       if (!item || item.args.ticket !== ticket || Date.now() > item.expires || active() !== item.wc) return 'changed'
-      prepared = undefined
+      // The ticket stays on the object after the click so a replay can still name it, but a
+      // second click on the same ticket is refused outright: one page interaction, one action.
+      if (item.fired === true) return 'changed'
+      item.fired = true
       busy = true
       holds.set(item.identity, item.misId)
+      const clickedAt = Date.now()
       try {
         const { status } = await run(item.wc, 'submit', item.args)
         if (status !== 'clicked') {
           holds.delete(item.identity)
           return status
         }
-        if (autoConfirm !== true) return status
-        // Short DOM-only observation window; no refresh, network polling or second submit attempt.
-        for (let i = 0; i < 12; i++) {
+        item.clickedAt = clickedAt
+        // The click has been made; give the library a moment to observe what it actually sent,
+        // then keep those bytes on the ticket. A replay can only send them, never a guess. The
+        // page id pins the observation to this very view when a run holds several.
+        for (let i = 0; i < 8 && !item.outbound; i++) {
+          await wait(50)
+          const outbound = typeof taken === 'function' ? taken(clickedAt - 50, item.wc.id) : null
+          if (outbound) replayable(outbound, item)
+        }
+        // Short DOM-only observation window: what did the page say about the click? No refresh,
+        // no network polling, and never a second click on the same class.
+        for (let i = 0; i < (autoConfirm === true ? 12 : 6); i++) {
           await wait(150)
           if (epoch !== item.revision || active() !== item.wc) return 'pending'
+          // A system alert box the portal accepted on our behalf while this run is active.
+          const spoken = typeof nativeNotice === 'function' ? nativeNotice(clickedAt - 1000) : ''
+          if (typeof spoken === 'string' && FULL.test(spoken)) return 'full'
+          const outcome = await run(item.wc, 'outcome', { ticket }).catch(() => ({ status: 'waiting' }))
+          if (outcome.status === 'full' || outcome.status === 'chosen') return outcome.status
+          if (autoConfirm !== true) continue
           const result = await run(item.wc, 'confirm', { ticket })
           if (result.status !== 'waiting') return result.status
         }
         return 'pending'
-      } catch { return 'pending' } finally { busy = false }
+      } catch { return 'pending' } finally {
+        // A click whose form was never observed cannot be replayed, so the ticket is dropped and
+        // the scheduler falls back to its click path. The hold stays: the click happened, and an
+        // unknown outcome must never be submitted again.
+        if (!item.outbound && prepared === item) prepared = undefined
+        busy = false
+      }
+    },
+    // Sends the school's own selection form again, byte for byte, without touching the page.
+    //
+    // The bytes are not invented here. `taken()` returns the request the library observed for the
+    // click that armed this ticket: same address, same method, same form body. A replay is only
+    // made when the ticket still matches the prepared action, when that click is the one whose
+    // request was recorded, and when the recorded request is a POST to this origin's select
+    // endpoint. Anything else is a plain "not replayable", and the scheduler falls back to its
+    // click path rather than guess a URL.
+    //
+    // A replay does not set `busy`: the scheduler fires several of them at once on purpose, and
+    // serializing them here would defeat the lanes. Each one is an independent POST.
+    async replay(ticket, autoConfirm) {
+      const item = prepared
+      if (!item || item.args.ticket !== ticket || Date.now() > item.expires || active() !== item.wc) return 'changed'
+      if (!item.clickedAt || !item.outbound) return 'changed'
+      const browser = item.wc.session
+      if (!browser) return 'changed'
+      try {
+        const copy = await post(browser, item.outbound)
+        return interpret(copy)
+      } catch { return 'pending' }
     },
   }
 }

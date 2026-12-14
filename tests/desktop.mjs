@@ -189,7 +189,19 @@ try {
   await text('我的选课方案')
   assert.equal(Object.values((await saved()).marks).filter(s=>s==='pending').length,2)
   await text('抢课自动化')
+  // Exercise the automation UI controls: quick time preset, race card expansion, arming,
+  // state query, and disarming via the top banner.
+  await page.getByLabel('班次被提示已满员时，按轮次重复提交').check()
+  await text('100 次 · 3 路直发')
+  await page.locator('.presets .chip').first().click()
+  await click('武装自动化 · 1 门待办')
+  await text('抢课自动化已武装')
+  assert.equal((await page.evaluate(()=>window.desktop.auto.state())).armed,true)
   await snapshot('06-automation')
+  await page.locator('.auto-banner').getByRole('button',{name:'停止自动化'}).click()
+  await text('未启用')
+  assert.equal((await page.evaluate(()=>window.desktop.auto.state())).armed,false)
+  await page.getByLabel('班次被提示已满员时，按轮次重复提交').uncheck()
   // --- Saved credentials and the scheduled run ---------------------------------
   // The fixture login form is the real BNBU form shape, so the sign-in path is exercised end
   // to end: the page's own submit handler fires, and only the account label comes back.
@@ -269,4 +281,7 @@ try {
   console.log((await page.locator('body').innerText({timeout:1500})).slice(0,1100))
   console.log(shots)
   throw e
-} finally { await app.close() }
+} finally {
+  try { const p = await app.firstWindow(); await p.evaluate(()=>window.desktop?.auto.stop()) } catch {}
+  await app.close()
+}

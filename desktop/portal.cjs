@@ -29,13 +29,98 @@ module.exports = function createPortal(win) {
   const views = new Map()
   let clearing = false
 
+  // While a scheduled run is active, a system alert box from the school page is read and
+  // dismissed so its text can be matched against the class just clicked. Confirm boxes, and
+  // every dialog outside a run, stay with the student.
+  let observing = false
+  let notice = { text: '', at: 0 }
+  // What the school's own select control last submitted on behalf of the run: address, method
+  // and the exact bytes of its form. A replay may only send those, and only from the same page
+  // that raised them. Recorded at the library level, so it also covers a click that navigates.
+  const seen = new Map()
+  const SCHOOL = 'https://mis.bnbu.edu.cn'
+  const ELECTIVE = SCHOOL + '/mis/student/es/elective.do'
+  // Extra MIS views that a run may use in parallel. Each one has its own observed-request slot,
+  // because two pages posting at once must not overwrite each other's form bytes. They share the
+  // one `school` partition, so a sign-in on the first page signs in all of them.
+  const extra = []
+  // Registered once, unconditionally. The listener only observes; it never cancels or rewrites a
+  // request, so `callback({})` is always invoked immediately to let the page proceed untouched.
+  browser.webRequest.onBeforeRequest({ urls: [SCHOOL + '/*'] }, (details, callback) => {
+    callback({})
+    let url = null
+    try { url = new URL(details.url) } catch { return }
+    if (url.origin !== SCHOOL || url.pathname !== '/mis/student/es/select.do') return
+    const method = String(details.method).toUpperCase()
+    if (method !== 'POST' || !details.uploadData?.length) return
+    // Keyed by the page that sent it, so a second MIS view cannot overwrite the first one's form.
+    const slot = details.webContentsId ?? 0
+    seen.set(slot, { url: details.url, method, body: details.uploadData, at: Date.now(), slot })
+  })
+  // Hands out the observed request once. Only a request that arrived after `since` qualifies, so
+  // a form the page sent while it was loading can never stand in for the click we just made.
+  // `slot` pins the answer to one page: a form from another view is never handed out.
+  const taken = (since, slot) => {
+    const key = slot ?? 0
+    const value = seen.get(key)
+    if (!value) return null
+    seen.delete(key)
+    if (Number.isFinite(since) && value.at < since) return null
+    return value
+  }
   const selection = selectionController(() => {
     const wc = views.get('mis')?.webContents
     if (current !== 'mis' || !bounds || clearing || win.isDestroyed() || !win.isVisible() || win.isMinimized() ||
         !wc || wc.isDestroyed() || wc.isLoadingMainFrame() || views.get('mis').issue) return null
     const url = wc.getURL()
     return allowed(url) && new URL(url).origin === 'https://mis.bnbu.edu.cn' ? wc : null
-  })
+  }, since => (notice.at >= since ? notice.text : ''), taken)
+
+  // A run may drive more than one MIS page at once. Extra pages are created on demand, share the
+  // `school` partition so one sign-in covers them all, are never shown, and are torn down when
+  // the run ends. Each carries its own controller and its own observed-request slot.
+  function spare() {
+    const view = new WebContentsView({ webPreferences: {
+      session: browser, nodeIntegration: false, sandbox: true,
+      contextIsolation: true, webSecurity: true, devTools: false,
+    } })
+    const wc = view.webContents
+    const worker = { view, wc, issue: '', torn: false }
+    wc.on('will-navigate', event => { if (!allowed(event.url)) event.preventDefault() })
+    wc.on('will-redirect', event => { if (event.isMainFrame && !allowed(event.url)) event.preventDefault() })
+    wc.setWindowOpenHandler(() => ({ action: 'deny' }))
+    wc.on('did-fail-load', (_event, code, _reason, _url, main) => {
+      if (main && code !== -3) worker.issue = '页面加载失败'
+    })
+    worker.selection = selectionController(() => {
+      if (worker.torn || clearing || win.isDestroyed() || !wc || wc.isDestroyed() || wc.isLoadingMainFrame() || worker.issue) return null
+      const url = wc.getURL()
+      return allowed(url) && new URL(url).origin === SCHOOL ? wc : null
+    }, () => '', taken)
+    worker.open = async () => {
+      if (worker.torn) return false
+      worker.issue = ''
+      try { await wc.loadURL(ELECTIVE) } catch { worker.issue = '页面加载失败'; return false }
+      return true
+    }
+    extra.push(worker)
+    return worker
+  }
+  function spares(count) {
+    const want = Math.min(Math.max(Math.trunc(Number(count)) || 0, 0), 4)
+    while (extra.filter(w => !w.torn).length < want) spare()
+    for (const worker of extra.filter(w => !w.torn).slice(want)) tear(worker)
+    return extra.filter(w => !w.torn)
+  }
+  function tear(worker) {
+    if (worker.torn) return
+    worker.torn = true
+    try { worker.wc.close() } catch { /* already gone */ }
+  }
+  function tearAll() {
+    for (const worker of extra) tear(worker)
+    extra.length = 0
+  }
 
   function send(error) {
     if (win.isDestroyed() || win.webContents.isDestroyed()) return
@@ -115,6 +200,7 @@ module.exports = function createPortal(win) {
     }
   }
   function dispose() {
+    tearAll()
     for (const view of views.values()) {
       win.contentView.removeChildView(view)
       view.webContents.close()
@@ -122,12 +208,17 @@ module.exports = function createPortal(win) {
     views.clear()
   }
   win.once('closed', () => {
+    tearAll()
     for (const view of views.values()) {
       if (!view.webContents.isDestroyed()) view.webContents.close()
     }
   })
   return {
     selection,
+    // Borrows extra MIS pages for a parallel run. `count` is the number of pages the run wants;
+    // they are reused between runs and closed when the app closes.
+    spares,
+    observe(value) { observing = value === true },
     // Background scheduler entry points. They reuse the same allowance gate as everything else,
     // so a run cannot reach a page the sidebar could not reach.
     open(action) {

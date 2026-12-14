@@ -3,6 +3,7 @@ const path = require('node:path')
 const { readFileSync, writeFileSync, mkdirSync } = require('node:fs')
 const createPortal = require('./portal.cjs')
 const vault = require('./vault.cjs')
+const clock = require('./clock.cjs')
 const { createAutopilot } = require('./autopilot.cjs')
 
 const name = 'BNBU_Course_Helper'
@@ -88,9 +89,17 @@ else {
       onMark: () => send({ kind: 'saved' }),
       onMarkValue: next => {
         if (!plan?.space) return false
-        plan.space.marks = next
-        return writePlan(plan)
+        // Two pages can finish a group at the same instant. The write is merged rather than
+        // wholesale, so a mark one page just set is never erased by the other's snapshot.
+        const merged = { ...(plan.marks ?? plan.space.marks ?? {}), ...next }
+        plan.marks = merged
+        plan.space.marks = merged
+        const saved = writePlan(plan)
+        if (saved) send({ kind: 'marks', marks: merged })
+        return saved
       },
+      // One HEAD request to the school server per sample; only its Date header is used.
+      syncClock: () => clock.sync(fetch),
     })
 
     ipcMain.on('window', (e, action) => {
@@ -145,7 +154,17 @@ else {
       const space = next.space
       if (!space || !Array.isArray(space.plan) || !Array.isArray(space.courses)) return { ok: false, error: '方案无效' }
       if (!(Number(next.at) > 0)) return { ok: false, error: '请先设置开选时间' }
-      plan = { at: Number(next.at), autoConfirm: next.autoConfirm !== false, space: next.space, marks: next.space.marks ?? {} }
+      // The race is stored as the student set it; the scheduler clamps the numbers again, so a
+      // hand-edited file can never ask for more rounds or lanes than the code allows.
+      const race = next.race && typeof next.race === 'object'
+        ? { enabled: next.race.enabled === true, rounds: Number(next.race.rounds), lanes: Number(next.race.lanes),
+          mode: next.race.mode === 'reload' ? 'reload' : 'replay' }
+        : { enabled: false }
+      const retries = Math.min(Math.max(Math.trunc(Number(next.retries)) || 1, 1), 500)
+      const pages = Math.min(Math.max(Math.trunc(Number(next.pages)) || 1, 1), 4)
+      const marks = (next.marks && typeof next.marks === 'object' ? next.marks : next.space.marks) ?? {}
+      plan = { at: Number(next.at), autoConfirm: next.autoConfirm !== false, login: next.login !== false,
+        space: next.space, marks, race, retries, pages }
       if (!writePlan(plan)) return { ok: false, error: '无法保存自动化配置' }
       void autopilot.arm(plan)
       return { ok: true }
@@ -158,7 +177,15 @@ else {
     ipcMain.handle('auto:state', e => {
       if (!own(e)) return null
       const saved = readPlan()
-      return { running: autopilot.running, plan: saved ? { at: saved.at, autoConfirm: saved.autoConfirm } : null }
+      return {
+        running: autopilot.running,
+        armed: autopilot.armed,
+        plan: saved ? {
+          at: saved.at, autoConfirm: saved.autoConfirm, login: saved.login !== false,
+          race: saved.race ?? { enabled: false }, retries: saved.retries ?? 1, pages: saved.pages ?? 1,
+          marks: saved.marks ?? saved.space?.marks ?? {},
+        } : null,
+      }
     })
     ipcMain.handle('auto:reload', e => {
       // The renderer pushes the current plan so the scheduler and the store cannot disagree.
@@ -181,7 +208,7 @@ else {
         shell.beep()
       }
       if (Notification.isSupported()) {
-        const notification = new Notification({ icon, title: 'BNBU 选课助手', body: messages[kind] })
+        const notification = new Notification({ icon, title: name, body: messages[kind] })
         notification.on('click', reveal)
         notification.show()
       }
