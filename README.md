@@ -1,4 +1,4 @@
-# 拾课 · BNBU 选课助手
+# BNBU_Course_Helper · BNBU 选课助手
 
 为北师香港浸会大学学生做的开源桌面工具。把想上的课排成清单，检查上课时间，提前演练「首选满员，改选哪个班」。打开软件即可操作，无需安装 Python、ChromeDriver 或编辑配置文件。
 
@@ -11,7 +11,7 @@
 
 ## 使用范围
 
-拾课由学生独立开发。模拟提交在本机运行，模拟名额和回执只用于演练。真实选课由本人在学校页面完成。时间、资格和最终结果以 [教务处通知](https://ar.bnbu.edu.cn/current_students/course_registration/Course_Selection.htm) 和 MIS 为准。
+BNBU_Course_Helper 由学生独立开发。模拟提交在本机运行，模拟名额和回执只用于演练。真实选课由本人在学校页面完成。时间、资格和最终结果以 [教务处通知](https://ar.bnbu.edu.cn/current_students/course_registration/Course_Selection.htm) 和 MIS 为准。
 
 ## 项目来源
 
