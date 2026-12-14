@@ -4,6 +4,7 @@ release/
 artifacts/
 .tools/
 .taste-skill/
+.tmp_*
 *.log
 .env*
 *.local

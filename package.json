@@ -1,0 +1,45 @@
+{
+  "name": "bnbu-course-helper",
+  "version": "0.1.0",
+  "description": "BNBU_Course_Helper · BNBU 选课助手，多课程规划、离线演练与 MIS 逐项核对",
+  "author": "guangyu17",
+  "license": "Apache-2.0",
+  "private": true,
+  "repository": "https://github.com/guangyu17/BNBU_Course_Helper",
+  "type": "module",
+  "main": "desktop/main.cjs",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "start": "npm run build && electron .",
+    "test": "node --test tests/*.test.mjs",
+    "test:desktop": "npm run build && node tests/desktop.mjs",
+    "package:win": "npm run build && node scripts/package.mjs --win",
+    "package:mac": "npm run build && node scripts/package.mjs --mac"
+  },
+  "devDependencies": {
+    "@electron/get": "5.1.0",
+    "@types/node": "26.6.12",
+    "@types/papaparse": "5.5.3",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "electron": "45.7.0",
+    "lucide-react": "1.91.0",
+    "papaparse": "5.7.2",
+    "playwright-core": "1.66.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "7.0.2",
+    "vite": "8.4.3",
+    "@electron/asar": "4.3.4",
+    "resedit": "3.1.1",
+    "7zip-bin": "5.2.0",
+    "@resvg/resvg-js": "2.6.2",
+    "png-to-ico": "3.0.2"
+  },
+  "productName": "BNBU_Course_Helper"
+}
