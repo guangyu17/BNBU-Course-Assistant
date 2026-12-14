@@ -1,21 +1,9 @@
 const { setTimeout: wait } = require('node:timers/promises')
 const { describe: describeClock } = require('./clock.cjs')
 
-// The scheduled run. It performs the same steps the sidebar offers when a student clicks
-// through them, at the time the student sets, in plan order:
-//   1. bring the school portal to the front of the app,
-//   2. fill in and submit the school's own login form using the saved account,
-//   3. open the elective list and, for each planned class, drive that row's own select control
-//      as many times as the student configured — and, when the class has both a code and a
-//      section, through the page's own select.do form so a round does not cost a page load,
-//   4. accept only a dialog that names the same class, then continue to the next plan entry.
-//
-// Every submission still goes through a control the school page renders. The first submission
-// of a class is always a real click on the page; later attempts replay the form that click
-// would have submitted, to the one address the school form declares. Nothing is constructed
-// from scratch, nothing is posted to an address the page did not name, and a class whose
-// outcome is unknown is never submitted again.
-
+// Prepare the signed-in course page ahead of the deadline. Only the timed
+// execution path can submit; manual submissions stay with the page control.
+const PREPARE = 60_000
 const base = 'https://mis.bnbu.edu.cn'
 const ELECTIVE = base + '/mis/student/es/elective.do'
 
@@ -45,16 +33,6 @@ function schedule(space, marks = {}) {
   return out
 }
 
-// Warming means loading the list two minutes early and waiting. That only pays off when the
-// opening second is spent clicking. A run that has to reload between attempts spends that
-// second on a navigation instead, so it starts the moment the clock says so and reloads once.
-function warmsUp(config) {
-  if (attemptsOf(config) > 1) return false
-  const race = config?.race
-  // "Armed but not yet started" is still a clamped plan: it gets one pass, not a race.
-  return !(race && race.enabled === true && (Number(race.rounds) || 1) > 1)
-}
-
 function attemptsOf(config) {
   const n = Math.trunc(Number(config?.retries))
   return Number.isFinite(n) && n > 0 ? Math.min(n, 500) : 1
@@ -75,7 +53,7 @@ function createAutopilot({ portal, selection, vault, send, onMark, onMarkValue, 
   let config = null
   let stopping = false
   let offset = 0
-  let prepared = false
+  let preparation = null
   const log = line => { if (!stopping) send({ kind: 'log', line }) }
   const state = patch => send({ kind: 'state', ...patch })
   const clock = () => now() + offset
@@ -91,16 +69,18 @@ function createAutopilot({ portal, selection, vault, send, onMark, onMarkValue, 
     running = false
     stopping = false
     config = null
+    preparation = null
     if (was) log(reason)
     state({ phase: 'idle', reason })
   }
 
   // Ask the school server what time it is. The schedule then counts down on that clock, so a
   // machine running a few seconds slow does not click a few seconds late.
-  async function resync() {
+  async function resync(snapshot) {
     if (typeof syncClock !== 'function') return
     let result = null
     try { result = await syncClock() } catch { result = null }
+    if (config !== snapshot || running) return
     if (result) offset = result.offset
     log('网络校时：' + describeClock(result))
   }
@@ -109,7 +89,7 @@ function createAutopilot({ portal, selection, vault, send, onMark, onMarkValue, 
     let saved
     try { saved = vault.reveal() } catch { log('无法读取已保存的账号，需要你亲自登录。'); return false }
     if (!saved?.account) { log('还没有保存账号，需要你亲自登录。'); return false }
-    log('使用已保存的账号登录 MIS：' + saved.account)
+    log('正在使用已保存的账号登录 MIS。')
     const result = await selection.signIn(saved.account, saved.secret)
     if (result.status === 'submitted') { log('已提交登录表单，等待 MIS 载入。'); return true }
     if (result.status === 'signed-in') { log('已有有效会话，跳过登录。'); return true }
@@ -121,7 +101,8 @@ function createAutopilot({ portal, selection, vault, send, onMark, onMarkValue, 
   // Wait until the school page reports what the caller asks for, politely: a slow MIS renders
   // over a few seconds, so this waits up to ~6 s per state instead of hammering the page.
   async function awaitPage(check, tries = 24) {
-    for (let i = 0; i < tries; i++) {
+    const snapshot = config
+    for (let i = 0; i < tries && config === snapshot; i++) {
       if (await check()) return true
       await wait(250)
     }
@@ -132,45 +113,64 @@ function createAutopilot({ portal, selection, vault, send, onMark, onMarkValue, 
     return (async () => (await selection.inspect(null)).status === 'list')()
   }
 
-  // Bring the school portal forward, be signed in, and stand on the elective list.
+  // A cached home page can still redirect to login on the first protected request.
+  // Allow at most one login submission per preparation.
   async function enter(snapshot) {
     portal.focus()
     portal.open('mis')
-    const ready = await awaitPage(async () => {
-      const probe = await selection.account()
-      return probe.status === 'login' || probe.status === 'signed-in'
-    }, 40)
-    if (!ready) { log('MIS 页面未就绪，请确认网络与登录页。'); return false }
-    if (snapshot && config !== snapshot) return false
-    const probe = await selection.account()
-    if (probe.status === 'login') {
-      if (!(await signIn())) return false
-      const done = await awaitPage(async () => (await selection.account()).status === 'signed-in', 40)
-      if (snapshot && config !== snapshot) return false
-      if (!done) { log('登录没有完成，可能需要验证码或密码有变化。'); return false }
-      log('登录成功。')
-    } else {
-      log('学校会话仍然有效，直接进入选课页。')
+    let attempted = false
+    for (;;) {
+      let probe
+      const ready = await awaitPage(async () => {
+        probe = await selection.account()
+        return probe.status === 'login' || probe.status === 'signed-in'
+      }, 40)
+      if (config !== snapshot) return false
+      if (!ready) { log('MIS 页面未就绪，请确认网络与登录页。'); return false }
+      if (probe.status === 'login') {
+        if (attempted || snapshot.login === false) { log('请在学校 MIS 手动完成登录。'); return false }
+        attempted = true
+        if (!(await signIn()) || config !== snapshot) return false
+        const done = await awaitPage(async () => (await selection.account()).status === 'signed-in', 40)
+        if (config !== snapshot) return false
+        if (!done) { log('登录没有完成，请在学校 MIS 核对。'); return false }
+        log('登录成功。')
+      } else if (portal.atElective?.() && await listed()) {
+        return true
+      }
+      if (config !== snapshot) return false
+      portal.navigate(ELECTIVE)
+      const arrived = await awaitPage(async () => portal.atLogin?.() || await listed(), 40)
+      if (config !== snapshot) return false
+      if (portal.atLogin?.()) {
+        if (attempted || (await selection.account()).status !== 'login') {
+          log('学校会话已失效，请在 MIS 核对登录结果。')
+          return false
+        }
+        continue
+      }
+      if (!arrived) log('请在学校 MIS 展开要选的课程类别，开选时会核对当前列表。')
+      return arrived
     }
-    portal.navigate(ELECTIVE)
-    const arrived = await awaitPage(listed, 40)
-    if (snapshot && config !== snapshot) return false
-    if (!arrived) { log('选课页没有读到课程表，请先开课类别或手动读取。'); return false }
-    return true
   }
 
-  // Two minutes before opening: sign in and load the elective list, then wait there.
-  async function warm() {
-    const snapshot = config
-    if (!snapshot) return
-    log('距开选 2 分钟：提前登录并预热选课页。')
-    await resync()
+  async function warm(snapshot, pages) {
     try {
-      prepared = await enter(snapshot)
-      if (prepared) log('预热完成，已停在选课页等待开选。')
+      const ready = await enter(snapshot)
+      if (config !== snapshot || !ready) return false
+      // Start loading any additional views now. A slow spare must not delay the main list.
+      if (pagesOf(snapshot) > 1) {
+        for (const worker of portal.spares(pagesOf(snapshot) - 1)) {
+          void worker.open().then(ok => {
+            if (ok && config === snapshot && !running) pages.push(onSpare(worker))
+          })
+        }
+      }
+      log('选课页准备完成，等待开选。')
+      return true
     } catch (error) {
-      prepared = false
-      if (config === snapshot) log('预热未完成（' + (error?.message || '未知错误') + '），到点会再试一次。')
+      if (config === snapshot) log('准备选课页失败：' + error.message)
+      return false
     }
   }
 
@@ -205,7 +205,7 @@ function createAutopilot({ portal, selection, vault, send, onMark, onMarkValue, 
     return true
   }
 
-  async function processPlan(snapshot) {
+  async function processPlan(snapshot, preparedPages) {
     // `snapshot` is the armed configuration: { at, autoConfirm, space, marks, retries, race }.
     const marks = { ...snapshot.marks }
     const entries = schedule(snapshot.space, marks)
@@ -214,7 +214,7 @@ function createAutopilot({ portal, selection, vault, send, onMark, onMarkValue, 
     log(pages > 1
       ? `开始按方案处理 ${entries.length} 门课，${pages} 个页面并行。`
       : `开始按方案顺序处理 ${entries.length} 门课。`)
-    if (pages > 1) return parallel(snapshot, marks, entries, pages)
+    if (pages > 1) return parallel(snapshot, marks, entries, pages, preparedPages)
     const handled = await runGroups(snapshot, marks, entries, selection)
     onMark()
     log(handled ? `本轮处理了 ${handled} 门课。请打开 MIS 已选清单逐门核对。`
@@ -235,6 +235,7 @@ function createAutopilot({ portal, selection, vault, send, onMark, onMarkValue, 
       const plan = route(snapshot, entry)
       const reloadMode = plan?.mode === 'reload'
       for (const [rank, c] of queue.entries()) {
+        if (config !== snapshot) return handled
         const label = `${index + 1}. ${c.title} ${c.code || c.misId || ''} ${c.section || ''}`.replace(/\s+/g, ' ').trim()
         // A reload route leaves the list behind after its first submission: load it again before
         // the next entry, because the buttons on the old page no longer belong to a live list.
@@ -246,6 +247,7 @@ function createAutopilot({ portal, selection, vault, send, onMark, onMarkValue, 
           if (!back) { log('选课页未能重新加载，本轮到为止。'); return handled }
         }
         const found = await page.inspect({ code: c.code, section: c.section, title: c.title, misId: c.misId })
+        if (config !== snapshot) return handled
         if (found.status === 'category') { log('当前页需要先点开课程类别，已停止。'); return handled }
         if (found.status !== 'ready') {
           log(`${label}：本页没有可点击的匹配行（${found.status}），交给人工处理。`)
@@ -254,7 +256,7 @@ function createAutopilot({ portal, selection, vault, send, onMark, onMarkValue, 
         // Journal before the click: an unknown outcome must never be clicked twice. Marks are
         // merged under a lock so two pages finishing at once cannot lose each other's entry.
         if (!journal(marks, c.id, 'pending')) { log('无法保存待核验记录，已停止。'); return handled }
-        const status = await race(c, found, label, plan, page, snapshot.autoConfirm !== false)
+        const status = await race(c, found, label, plan, page, snapshot)
         if (status === 'reload') {
           if (!journal(marks, c.id, 'full')) { log('无法保存满员记录，已停止。'); return handled }
           handled++
@@ -312,14 +314,15 @@ function createAutopilot({ portal, selection, vault, send, onMark, onMarkValue, 
 
   // The parallel route: one group per page, the pages working at the same time. Each page keeps
   // its own controller, so a click on one never invalidates a prepared action on another.
-  async function parallel(snapshot, marks, entries, pages) {
-    const spare = typeof portal.spares === 'function' ? portal.spares(pages - 1) : []
+  async function parallel(snapshot, marks, entries, pages, preparedPages) {
     const ready = [onMain()]
-    if (spare.length) {
+    if (preparedPages) ready.push(...preparedPages)
+    else {
+      const spare = portal.spares(pages - 1)
       const opened = await Promise.all(spare.map(w => w.open().catch(() => false)))
       spare.forEach((w, i) => { if (opened[i]) ready.push(onSpare(w)) })
-      log(`额外开启了 ${ready.length - 1} 个选课页并行处理。`)
     }
+    log('额外就绪 ' + (ready.length - 1) + ' 个选课页并行处理。')
     const lanes = Math.min(ready.length, entries.length)
     const buckets = Array.from({ length: lanes }, () => [])
     entries.forEach((entry, i) => buckets[i % lanes].push({ entry, i }))
@@ -342,45 +345,39 @@ function createAutopilot({ portal, selection, vault, send, onMark, onMarkValue, 
     return arrived
   }
 
-  // Submit one class. The first attempt is the page's own click. A replay route then resends the
-  // form that click submitted — the page's declared action, method and fields — so a round costs
-  // a request, not a list reload. A reload route goes back to the list and clicks again, which is
-  // what the noted 100-round plan means: one click per attempt, never a forged request.
-  async function race(course, found, label, plan, page = selection, autoConfirm = true) {
+  // A subsequent round requires an explicit full response for the same class.
+  async function race(course, found, label, plan, page, snapshot) {
     const rounds = plan?.rounds ?? 1
     const lanes = plan?.lanes ?? 1
     // One switch decides this for the whole run: a race is still the same unattended sign-up, so
     // it confirms dialogs exactly when the run itself does, never on a second setting of its own.
-    const confirm = autoConfirm === true
+    const confirm = snapshot.autoConfirm !== false
     const replay = plan?.mode === 'replay'
     const who = course.code ? `${course.code} ${course.section}`.trim() : course.title
     let status = 'pending'
-    let full = 0
     for (let round = 1; round <= rounds; round++) {
+      if (config !== snapshot) return 'pending'
       const tag = rounds > 1 ? `第 ${round}/${rounds} 轮` : '提交'
-      // Round one is the page's own control, one click, because it is what tells us the class is
-      // real and what form the school itself sends. Every later round of a race posts that same
-      // form straight at the service, `lanes` copies at a time.
+      // The first attempt prefers the row's select.do form; reload mode keeps
+      // subsequent attempts on the newly rendered page control.
       const shared = round === 1 || !replay
       const width = shared ? 1 : lanes
       const batch = []
       for (let lane = 1; lane <= width; lane++) {
         const one = shared
-          ? () => page.submit(found.ticket, confirm)
+          ? () => page.submit(found.ticket, confirm, round === 1)
           : () => page.replay(found.ticket, confirm)
         batch.push(one().then(s => s, () => 'pending'))
       }
       const answers = await Promise.all(batch)
-      // A single spelling of the page's answer decides the round: one acceptance is enough,
-      // one full and no acceptance means the class is gone, and anything else is unknown.
+      // All replies must agree that the class is full before retrying.
       const hit = (text) => answers.includes(text)
       const answer = answers.find(s => !['pending', 'changed'].includes(s))
       if (hit('chosen') || hit('confirmed') || hit('clicked') || hit('done')) {
         log(`${tag}：${who} 已受理${answers.length > 1 ? `（${answers.length} 条请求）` : ''}，以 MIS 已选清单为准。`)
         return 'chosen'
       }
-      if (hit('full') && !hit('manual')) {
-        full++
+      if (answers.every(s => s === 'full')) {
         log(`${tag}：${who} 学校页面提示已满员（第 ${round}/${rounds} 次）。`)
         status = 'full'
         if (round >= rounds) return 'full'
@@ -405,49 +402,42 @@ function createAutopilot({ portal, selection, vault, send, onMark, onMarkValue, 
         log(`${tag}：${who} 本页没有可点击的匹配行（${answer}），交给人工处理。`)
         return answer
       }
-      // Still waiting for the page to say anything: a race goes on, because that answer may
-      // simply not have rendered yet. Anything else is an unknown result for this class, and
-      // the pending mark already written means it must not be submitted again.
       status = answer ?? 'pending'
-      if (answers.every(s => s === 'changed')) break
-      if (!replay) {
-        log(`${tag}：${who} 结果未知（${answer ?? 'pending'}），已标记待核验，不会重发。`)
-        return answer ?? 'pending'
-      }
-      if (round < rounds) await wait(150)
+      log(tag + '：' + who + ' 结果未知，已标记待核验，不会重发。')
+      return status
     }
     return status
   }
 
-  async function fire() {
+  async function fire(snapshot, pages) {
     clear()
     running = true
-    const snapshot = config
     state({ phase: 'running' })
     portal.observe?.(true)
     try {
-      // A warmed list is used only when loading it is free. A run that reloads between
-      // attempts starts from scratch, because the first click needs a live list anyway.
-      if (prepared) {
-        prepared = false
+      if (preparation) {
+        // If the user armed inside the last minute, join the in-flight login
+        // rather than submitting the login form a second time.
+        const ready = await preparation
+        if (config !== snapshot) return
         portal.focus()
         portal.open('mis')
-        log('预热好的选课页在前台，开始按方案操作。')
-        const probe = await selection.inspect(null)
-        if (probe.status !== 'list') {
-          log('选课页已不在列表状态，重新进入。')
-          if (!(await enter(snapshot))) return
+        if (!(await listed())) {
+          if (!ready) { log('选课列表仍未就绪，未提交申请。'); return }
+          if (config !== snapshot || !(await enter(snapshot))) return
         }
       } else if (!(await enter(snapshot))) return
-      await processPlan(snapshot)
+      if (config === snapshot) await processPlan(snapshot, preparation ? pages : null)
     } catch (error) {
       log('执行中断：' + (error?.message || '未知错误'))
     } finally {
-      prepared = false
-      portal.observe?.(false)
-      const wasStopped = !running
-      running = false
-      if (!wasStopped) { config = null; state({ phase: 'idle', reason: '本轮结束' }) }
+      if (config === snapshot || !config) portal.observe?.(false)
+      if (config === snapshot) {
+        running = false
+        config = null
+        preparation = null
+        state({ phase: 'idle', reason: '本轮结束' })
+      }
     }
   }
 
@@ -455,57 +445,37 @@ function createAutopilot({ portal, selection, vault, send, onMark, onMarkValue, 
     clear()
     config = next
     running = false
-    prepared = false
+    preparation = null
     const at = Number(next?.at)
-    if (!(at > 0)) { state({ phase: 'idle', reason: '时间无效' }); return }
+    if (!(at > 0)) { stop('时间无效'); return }
     state({ phase: 'armed', at })
-    const warming = warmsUp(next)
-    const rounds = attemptsOf(next)
-    const race = raceOf(next)
-    const shape = [
-      rounds > 1 ? `每门最多 ${rounds} 次提交` : '每门点一次',
-      race ? `首选满员时 ${race.rounds} 轮直发（每轮 ${race.lanes} 条）` : '',
-    ].filter(Boolean).join('，')
     log('已武装：北京时间 ' + new Date(at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) +
-      ` 开始，${shape}；` + (warming ? '开选前 2 分钟自动登录并预热选课页。' : '到点后先登录并加载选课页。'))
-    // Phase line: idle → (T-2min, only for a warmed run) sign in and load the list →
-    // (T-25ms) start submitting.
-    const PREPARE = 120_000
-    let warmingUp = false
-    let synced = typeof syncClock !== 'function'
-    let last = Infinity
-    // Exactly one run per arming, however often the countdown notices the deadline.
-    let firing = false
-    const start = () => { if (!firing) { firing = true; void fire() } }
-    const spin = () => {
-      if (config !== next) return true
-      const left = at - clock()
-      if (left > 25) {
-        if (left <= 800) { setImmediate(spin); return true }
-        tick()
-        return true
-      }
-      start()
-      return true
+      ' 开始，开选前 1 分钟准备 MIS 选课页。')
+    const pages = []
+    let syncing = false
+    const calibrate = () => {
+      if (syncing || !syncClock) return
+      syncing = true
+      void resync(next).then(() => {
+        syncing = false
+        if (config === next && !running) { clear(); tick() }
+      })
     }
     const tick = () => {
-      last = at - clock()
-      if (last <= 25) { start(); return }
-      if (warming && last <= PREPARE && !warmingUp) { warmingUp = true; void warm() }
-      // Once the clock is corrected and the deadline is close, spin instead of awaiting a
-      // timer; before that, only check often enough to notice the correction.
-      if (synced && last <= 800) { spin(); return }
-      timer = setTimeout(tick, Math.min(Math.max(synced ? last - 800 : 100, 10), 30_000))
-    }
-    tick()
-    // Corrected against the school server before counting; the deadline itself is unchanged.
-    void resync().then(() => {
-      if (config === next) {
-        synced = true
-        clear()
-        tick()
+      if (config !== next || running) return
+      const left = at - clock()
+      if (left <= 0) { void fire(next, pages); return }
+      if (left <= PREPARE && !preparation) {
+        state({ phase: 'armed', at, preparing: true })
+        log('正在检查登录状态并准备选课页。')
+        preparation = warm(next, pages)
+        calibrate()
       }
-    })
+      // Wake at both boundaries, even for schedules that aren't a multiple of 30 seconds.
+      timer = setTimeout(tick, Math.min(left > PREPARE ? left - PREPARE : left, 30_000))
+    }
+    calibrate()
+    tick()
   }
 
   return {
@@ -513,8 +483,9 @@ function createAutopilot({ portal, selection, vault, send, onMark, onMarkValue, 
     stop,
     signIn,
     get running() { return running },
+    get preparing() { return !!preparation && !running },
     get armed() { return config !== null && !running },
   }
 }
 
-module.exports = { createAutopilot, schedule, warmsUp }
+module.exports = { createAutopilot, schedule }

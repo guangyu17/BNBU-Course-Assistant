@@ -19,8 +19,8 @@ form{display:flex;flex-wrap:wrap;gap:4px}
 <div id="list" hidden>
   <table>
     <tr><th>Course Code</th><th>Course Title</th><th>Section</th><th>操作</th><th>Time</th></tr>
-    <tr><td>TEST01</td><td>测试课程甲</td><td>001</td><td><button>选课</button></td><td>Mon 10:00-10:50</td></tr>
-    <tr><td>TEST01</td><td>测试课程甲</td><td>002</td><td><button>选课</button></td><td>Wed 10:00-10:50</td></tr>
+    <tr><td>TEST01</td><td>测试课程甲</td><td>001</td><td><input type="hidden" id="qa01_type" value="A+B"><button>选课</button></td><td>Mon 10:00-10:50</td></tr>
+    <tr><td>TEST01</td><td>测试课程甲</td><td>002</td><td><input type="hidden" id="qa02_type" value="A+B"><button>选课</button></td><td>Wed 10:00-10:50</td></tr>
     <tr><td>TEST02</td><td>测试课程乙</td><td>003</td><td><button>选课</button></td><td>Fri 15:00-17:50</td></tr>
   </table>
   <div role="status" id="answer"></div>
@@ -34,6 +34,19 @@ const list = document.querySelector('#list')
 const answer = document.querySelector('#answer')
 document.querySelector('#name').textContent = '离线测试 · ' + location.host
 window.clicks = []
+// Only an exact, ordered pair of direct requests can update this offline timetable.
+const requests = []
+window.fetch = async (url, options) => {
+  if (url !== location.origin + '/mis/student/es/select.do' || options.method !== 'POST' ||
+      location.pathname !== '/mis/student/es/elective.do') throw Error('unexpected request')
+  requests.push(options.body)
+  if (requests.join('|') === 'id=qa01&electiveTypeId=A%2BB') return new Response('名额已满')
+  if (requests.join('|') === 'id=qa01&electiveTypeId=A%2BB|id=qa02&electiveTypeId=A%2BB') {
+    document.cookie = 'taken=yes; Path=/; Secure'
+    return new Response('选课成功')
+  }
+  throw Error('unexpected form')
+}
 function show(){
   form.remove()
   list.hidden = false
@@ -70,7 +83,6 @@ document.querySelectorAll('td button').forEach((btn,i) => btn.onclick = () => {
   document.querySelector('#no').onclick = () => dialog.close()
   document.querySelector('#yes').onclick = () => {
     dialog.close()
-    document.cookie = 'taken=yes; Path=/; Secure'
     answer.innerText = key + ' 选课成功'
   }
 })

@@ -122,11 +122,13 @@ final class Selection {
         int version = generation;
         String courseKey = identity;
         held.put(courseKey, misId);
-        run(web, "submit", args, result -> {
+        run(web, data.optBoolean("direct") ? "direct" : "submit", args, result -> {
             String status = result.optString("status");
             if (status.matches("changed|ambiguous|blocked|invalid|inactive|missing")) {
                 held.remove(courseKey);
                 app.resolve(id, JSONObject.quote(status));
+            } else if ("posting".equals(status)) {
+                check(web, args, version, id, false, 0, "pending");
             } else if ("clicked".equals(status)) {
                 check(web, args, version, id, data.optBoolean("autoConfirm"), 0, "clicked");
             } else app.resolve(id, "\"pending\"");
@@ -140,7 +142,8 @@ final class Selection {
                 String verdict = result.optString("status");
                 if ("full".equals(verdict) || "chosen".equals(verdict)) {
                     app.resolve(id, JSONObject.quote(verdict));
-                } else if (count >= 10 || generation != version || web != portal.active()) {
+                } else if ("pending".equals(verdict) || count >= ("pending".equals(last) ? 58 : 10)
+                        || generation != version || web != portal.active()) {
                     app.resolve(id, JSONObject.quote(last));
                 } else if (confirm) {
                     run(web, "confirm", args, response -> {

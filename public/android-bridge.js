@@ -59,8 +59,8 @@
     portal: function (action) { return invoke('portal:action', { action: action }) },
     readTimetable: function (source) { return invoke('mis:timetable', { source: source }) },
     inspect: function (course) { return invoke('mis:inspect', course) },
-    submit: function (ticket, autoConfirm) {
-      return invoke('mis:submit', { ticket: ticket, autoConfirm: !!autoConfirm })
+    submit: function (ticket, autoConfirm, direct) {
+      return invoke('mis:submit', { ticket: ticket, autoConfirm: !!autoConfirm, direct: !!direct })
     },
     release: function (course) { send('mis:release', course) },
     cancelSelection: function () { send('mis:cancel', null) },

@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { setTimeout as delay } from 'node:timers/promises'
 import { createAutopilot, schedule } from '../desktop/autopilot.cjs'
 
 const course = (id, code, section, title = code + ' ' + section) => ({ id, code, section, title, misId: '' })
@@ -105,51 +106,75 @@ test('autopilot: full on the primary switches to the backup immediately', async 
 
 // Two minutes before the opening time the run signs in and loads the list; before the opening
 // time nothing is clicked. The countdown runs on the corrected clock.
-test('autopilot: warms up 2 minutes early and does not click before the opening time', async () => {
+const flush = () => new Promise(resolve => setImmediate(resolve))
+
+for (const [name,options] of [
+  ['single', {}],
+  ['multi-round', {race:{enabled:true,rounds:100,lanes:3},pages:2}],
+  ['reload', {retries:3,race:{enabled:true,rounds:2,mode:'reload'}}],
+]) test('T-60s preparation, no early submission, reuses the page: ' + name, async t => {
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:1_000_000_000})
+  const offset = 5_000
+  const at = Date.now() + offset + 93005
   const events = []
-  let started = false
-  let local = 1_000_000_000
-  const logs = []
-  const phases = []
+  let loggedIn = false
   const selection = {
-    async account() { return { status: 'signed-in' } },
-    async inspect(value) {
-      if (value === null) { events.push('list'); return { status: 'list', rows: [] } }
-      if (started) events.push('click')
-      return { status: 'missing' }
-    },
+    async account() { return {status:loggedIn ? 'signed-in' : 'login'} },
+    async signIn() { loggedIn = true; events.push('login'); return {status:'submitted'} },
+    async inspect(value) { return value ? {status:'ready',ticket:'ticket'} : {status:'list',rows:[]} },
+    async submit(ticket, confirm, direct) { events.push(['send',Date.now()+offset,direct]); return 'chosen' },
   }
-  const space = { courses: [course('a', 'AAA101', '01')], plan: [['a']] }
+  const space = { courses:[course('a','AAA101','01')], plan:[['a']] }
   const pilot = createAutopilot({
-    portal: { focus() {}, open() {}, navigate() { events.push('navigate') } }, selection,
-    vault: { peek: () => null, reveal: () => null },
-    send: e => {
-      if (e.kind === 'log') logs.push(e.line)
-      else if (e.kind === 'state' && e.phase) { phases.push(e.phase); if (e.phase === 'running') started = true }
-    },
-    onMark: () => {}, onMarkValue: () => true,
-    now: () => local,
-    // The machine is 60 s slow: corrected time is local + 60 000.
-    syncClock: async () => ({ offset: 60_000 }),
+    portal:{focus(){},open(){},navigate(){events.push('load')},spares:()=>[
+      {selection,open:async()=>{events.push('extra');return true}},
+    ]},
+    selection, vault:{reveal:()=>({account:'tester',secret:'sample'})},
+    send:()=>{}, onMark:()=>{},onMarkValue:()=>true, syncClock:async()=>({offset}),
   })
-  await pilot.arm({ at: local + 60_000 + 120_000, autoConfirm: true, space })
-  for (let i = 0; i < 200 && !logs.some(l => l.includes('预热完成')); i++) await new Promise(r => setTimeout(r, 25))
-  assert.ok(logs.some(l => l.includes('预热完成')), 'signs in and loads the list two minutes early')
-  assert.equal(events.includes('click'), false, 'must not click two minutes early')
-  // At the opening time (corrected clock) the run starts in the background and processes the
-  // plan from the warmed page. The class is not on this list, so it is reported, not clicked.
-  local += 120_100
-  const pilot2 = createAutopilot({
-    portal: { focus() {}, open() {}, navigate() { events.push('navigate') } }, selection,
-    vault: { peek: () => null, reveal: () => null },
-    send: e => { if (e.kind === 'state' && e.phase) { phases.push(e.phase); if (e.phase === 'running') started = true } },
-    onMark: () => {}, onMarkValue: () => true,
-    now: () => local,
-    // No correction this time: the local clock already passed the opening time.
-    syncClock: null,
-  })
-  await pilot2.arm({ at: local - 50, autoConfirm: true, space })
-  for (let i = 0; i < 400 && !phases.includes('running'); i++) await new Promise(r => setTimeout(r, 25))
-  assert.ok(phases.includes('running'), 'the run starts on the corrected opening time')
-  pilot2.stop()
+  await pilot.arm({at,space,...options})
+  await flush()
+  t.mock.timers.tick(33004)
+  await flush()
+  assert.deepEqual(events,[])
+  t.mock.timers.tick(1)
+  await flush()
+  const expected = options.pages ? ['login','load','extra'] : ['login','load']
+  assert.deepEqual(events,expected)
+  t.mock.timers.tick(59999)
+  await flush()
+  assert.deepEqual(events,expected)
+  t.mock.timers.tick(1)
+  await flush()
+  assert.deepEqual(events,[...expected,['send',at,true]])
+  await delay(200)
+  assert.equal(pilot.running,false)
+})
+
+test('late arming shares one login; stopping during preparation cancels the run', async t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:1_000_000_000})
+  for (const cancel of [true,false]) {
+    let finish, signed = false
+    const actions = []
+    const pilot = createAutopilot({
+      portal:{focus(){},open(){},navigate(){actions.push('load')}},
+      selection:{
+        async account(){ return {status:signed?'signed-in':'login'} },
+        async signIn(){ actions.push('login'); await new Promise(r=>{finish=r}); signed=true; return {status:'submitted'} },
+        async inspect(course){ return course ? {status:'ready',ticket:'t'} : {status:'list',rows:[]} },
+        async submit(){ actions.push('send'); return 'chosen' },
+      },
+      vault:{reveal:()=>({account:'tester',secret:'sample'})},send:()=>{},onMark:()=>{},onMarkValue:()=>true,
+    })
+    await pilot.arm({at:Date.now()+20,space:{courses:[course('a','ABC','01')],plan:[['a']]}})
+    await flush()
+    if (cancel) pilot.stop()
+    t.mock.timers.tick(20)
+    await flush()
+    assert.deepEqual(actions,['login'])
+    finish()
+    await flush()
+    assert.deepEqual(actions,cancel ? ['login'] : ['login','load','send'])
+    pilot.stop()
+  }
 })

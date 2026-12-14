@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="370" viewBox="0 0 1200 370" role="img" aria-labelledby="wf-title wf-desc">
   <title id="wf-title">BNBU_Course_Helper 桌面端选课与课表核验流程</title>
-  <desc id="wf-desc">从课程方案与课表预览、教务服务器校时与提前登录预热、首轮真实点击与原表单多路直发，到待核验冻结与 MIS 已选清单比对的四步流程，以及本机方案、选课历史与独立学校会话的分工。</desc>
+  <desc id="wf-desc">从课程方案与课表预览、教务服务器校时与提前登录预热、首轮优先直发与满员处理，到待核验冻结与 MIS 已选清单比对的四步流程，以及本机方案、选课历史与独立学校会话的分工。</desc>
 
   <rect x="1" y="1" width="1198" height="368" rx="22" fill="#F7F9FE" stroke="#DFE7F4" stroke-width="2"/>
 
@@ -33,10 +33,10 @@
     <text x="40" y="39" text-anchor="middle" fill="#245AF2" font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace" font-size="18" font-weight="700">02</text>
     <text x="72" y="40" fill="#10214A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="21" font-weight="700">校时与预热</text>
     <text x="18" y="80" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">读取教务响应 Date 头</text>
-    <text x="18" y="106" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">取中位数校准时钟；开</text>
-    <text x="18" y="132" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">选前 2 分钟系统密钥库</text>
-    <text x="18" y="158" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">解密填表登录选课页。</text>
-    <text x="18" y="186" fill="#586A86" font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace" font-size="15">DPAPI / Keychain · T-2min</text>
+    <text x="18" y="106" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">校准时钟。开选前 1 分</text>
+    <text x="18" y="132" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">钟检查登录状态，提前</text>
+    <text x="18" y="158" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">加载 MIS 选课页面。</text>
+    <text x="18" y="186" fill="#586A86" font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace" font-size="15">DPAPI / Keychain · T-1min</text>
   </g>
 
   <!-- Connector 2 -> 3 -->
@@ -47,11 +47,11 @@
     <rect x="0" y="0" width="260" height="202" rx="15" fill="#FFFFFF" stroke="#DFE7F4" stroke-width="1.5"/>
     <rect x="18" y="18" width="44" height="30" rx="8" fill="#F1F6FF"/>
     <text x="40" y="39" text-anchor="middle" fill="#245AF2" font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace" font-size="18" font-weight="700">03</text>
-    <text x="72" y="40" fill="#10214A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="21" font-weight="700">点击与直发</text>
-    <text x="18" y="80" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">首轮点击网页原生按钮</text>
-    <text x="18" y="106" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">并捕获 select.do 字节；</text>
-    <text x="18" y="132" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">仅明确满员时多路并发</text>
-    <text x="18" y="158" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">重发或同轮切备选。</text>
+    <text x="72" y="40" fill="#10214A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="21" font-weight="700">到点提交</text>
+    <text x="18" y="80" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">核对班次后首轮优先</text>
+    <text x="18" y="106" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">直发 select.do 表单。</text>
+    <text x="18" y="132" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">明确满员后按设置重试</text>
+    <text x="18" y="158" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">或切换到同组备选。</text>
     <text x="18" y="186" fill="#586A86" font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace" font-size="15">1–6 并发 · 1–4 页并行</text>
   </g>
 
@@ -64,7 +64,7 @@
     <rect x="18" y="18" width="44" height="30" rx="8" fill="#E6F8F0"/>
     <text x="40" y="39" text-anchor="middle" fill="#087557" font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace" font-size="18" font-weight="700">04</text>
     <text x="72" y="40" fill="#10214A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="21" font-weight="700">课表与核验</text>
-    <text x="18" y="80" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">点击前保存待核验</text>
+    <text x="18" y="80" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">提交前保存待核验</text>
     <text x="18" y="106" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">标记，结束后刷新课表。</text>
     <text x="18" y="132" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">未确认的班次，回到</text>
     <text x="18" y="158" fill="#30466D" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif" font-size="18">学校已选清单核对。</text>

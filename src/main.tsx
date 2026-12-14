@@ -128,11 +128,11 @@ function App() {
     const result = await bridge.auto.arm(buildAutoPlan())
     if (!result.ok) { warn(result.error || '武装失败'); return }
     warn('')
-    setPhase('armed')
-    setLogs([{ at: Date.now(), line: '已武装，请切到「学校 MIS」并保持窗口可见。' }])
+    setLogs([{ at: Date.now(), line: '已武装，开选前 1 分钟自动准备学校 MIS。' }])
   }
   async function stopAuto() {
-    await window.desktop?.auto.stop()
+    const result = await window.desktop?.auto.stop()
+    if (result?.error) warn(result.error)
     setPhase('idle')
   }
   function signInNow() {
@@ -154,12 +154,16 @@ function App() {
       if (Object.keys(patch).length) commit({ marks: { ...latest.current.marks, ...patch } })
     }
     const off = bridge.auto.observe(e => {
-      if (e.kind === 'state') setPhase(e.phase)
+      if (e.kind === 'state') {
+        setPhase(e.phase)
+        if (e.preparing || e.phase === 'running') show('mis')
+      }
       else if (e.kind === 'log') setLogs(prev => [...prev, { at: Date.now(), line: e.line }].slice(-80))
       else if (e.kind === 'marks') syncMarks(e.marks)
     })
     void bridge.auto.state().then(s => {
       if (!s) return
+      if (s.preparing || s.running) show('mis')
       if (s.running) setPhase('running')
       else if (s.armed) setPhase('armed')
       else if (!s.plan || s.plan.at <= Date.now()) void records.syncOnStart()

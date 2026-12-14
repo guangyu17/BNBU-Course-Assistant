@@ -92,6 +92,7 @@ try {
     <tr><td>2</td><td>GE</td><td>TEST103</td><td>课程三 (04)</td><td>Teacher B</td><td>Tue 8:00-9:50</td><td>T6-202</td><td>2</td><td></td></tr></table>`
   await app.evaluate(({session},payload)=>{
     const school = session.fromPartition('school')
+    globalThis.fetch = async()=>{ throw new Error('offline clock') }
     globalThis.fixturePosts=[]
     globalThis.loginPosts=[]
     globalThis.signedIn=false
@@ -100,6 +101,14 @@ try {
     school.protocol.handle('https',async req=>{
       const url = new URL(req.url)
       if (url.hostname!=='mis.bnbu.edu.cn') return new Response('',{status:403})
+      if (globalThis.directFixture && url.pathname==='/mis/student/es/elective.do') {
+        globalThis.listLoads++
+        return new Response(globalThis.directFixture,{headers:{'Content-Type':'text/html; charset=UTF-8'}})
+      }
+      if (url.pathname==='/mis/student/es/select.do') {
+        globalThis.directPosts.push([Date.now(),req.method,await req.text()])
+        return new Response(globalThis.directPosts.length===1?'选课成功':'unknown')
+      }
       if (url.pathname==='/mis/student/tts/timetable.do') {
         globalThis.scheduleReads.push(req.method)
         return new Response(globalThis.signedIn ? globalThis.schedulePage : payload.login,
@@ -256,6 +265,7 @@ try {
   await page.locator('.auto-banner').getByRole('button',{name:'停止自动化'}).click()
   await text('未启用')
   assert.equal((await page.evaluate(()=>window.desktop.auto.state())).armed,false)
+  assert.equal((await page.evaluate(()=>window.desktop.auto.state())).plan.at,0,'stop clears the restart time')
   await page.getByLabel('班次被提示已满员时，按轮次重复提交').uncheck()
   // --- Saved credentials and the scheduled run ---------------------------------
   // The fixture login form is the real BNBU form shape, so the sign-in path is exercised end
@@ -407,6 +417,40 @@ try {
   console.log('PASS: saved login button, automatic MIS login, authenticated retry and rejection without loops or new selections')
   console.log('PASS: stale ticket, changed class, ambiguity, hidden view, persistence; screenshots:',shots)
   console.log('PASS: credentials saved through the OS key store and the school form submitted once')
+  await page.evaluate(()=>window.desktop.portal('clear'))
+  await app.evaluate(()=>{
+    globalThis.listLoads=0
+    globalThis.directPosts=[]
+    globalThis.directFixture=`<!doctype html><meta charset="utf-8"><table>
+      <tr><th>Course Code</th><th>Course Name</th><th>Section</th><th>Action</th></tr>
+      <tr><td>DEMO01</td><td>First</td><td>001</td><td><input type=hidden id="081_type" value="A+B"><button onclick="hits++">Select</button></td></tr>
+      <tr><td>DEMO02</td><td>Second</td><td>002</td><td><form method=post action="/mis/student/es/select.do">
+      <input type=hidden name=id value="082"><input type=hidden name=electiveTypeId value="C">
+      <input type=hidden name=semester value="fall"><button type=submit onclick="hits++;return false">Select</button></form></td></tr>
+      <tr><td>DEMO03</td><td>Third</td><td>003</td><td><button onclick="hits++">Select</button></td></tr>
+      </table><script>window.hits=0</script>`
+  })
+  await click('我的方案')
+  const at = Date.now()+4200
+  await page.evaluate(async at=>{
+    window.events=[]
+    window.desktop.auto.observe(e=>window.events.push(e))
+    const courses = [1,2,3].map(n=>({id:'demo-test-'+n,code:'DEMO0'+n,section:'00'+n,title:'Test',misId:''}))
+    await window.desktop.auto.arm({at,login:true,autoConfirm:false,race:{enabled:true,rounds:3,lanes:1},
+      space:{courses,plan:courses.map(c=>[c.id])},marks:{}})
+  },at)
+  await page.waitForFunction(()=>window.events.some(e=>e.line?.includes('选课页准备完成')))
+  assert.ok(Date.now()<at)
+  assert.deepEqual(await app.evaluate(()=>[globalThis.directPosts.length,globalThis.listLoads,globalThis.loginPosts.length]),[0,1,9])
+  await page.waitForFunction(()=>window.events.some(e=>e.phase==='idle'),null,{timeout:12000})
+  const direct = await app.evaluate(()=>globalThis.directPosts)
+  assert.deepEqual(direct.map(([,method,body])=>[method,body]),[
+    ['POST','id=081&electiveTypeId=A%2BB'],['POST','id=082&electiveTypeId=C&semester=fall'],
+  ])
+  assert.ok(direct.every(([t])=>t>=at),'no early submission')
+  assert.equal(await site('window.hits'),1,'only the class without form data falls back to a page click')
+  assert.deepEqual(await app.evaluate(()=>[globalThis.listLoads,globalThis.loginPosts.length]),[1,9])
+  console.log('PASS: timed MIS preparation from plan, first-round select.do, unknown result held, missing fields fall back once')
   assert.deepEqual(errors,[])
 } catch(e) {
   const page = await app.firstWindow()

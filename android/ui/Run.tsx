@@ -43,7 +43,7 @@ function preset(hour: string) {
 export function Setup({ workspace, reminder, start, clockText, syncing, sync, onAccountSaved }: SetupProps) {
   const [vault, setVault] = useState<VaultStatus | null>(null)
   const [edit, setEdit] = useState(false)
-  const [login, setLogin] = useState(false)
+  const [login, setLogin] = useState(true)
   const [confirm, setConfirm] = useState(false)
   const [date, setDate] = useState(() => localStorage.getItem('bnbu.android.slot') || '')
   const at = timestamp(date)
@@ -56,7 +56,7 @@ export function Setup({ workspace, reminder, start, clockText, syncing, sync, on
   }
   return <section className="panel pad stack auto">
     <h2><Clock/>定时选课</h2>
-    <p>先进入 MIS 打开课程类别。保持应用在前台，到点按方案顺序逐门点击，首选明确满员才换备选。</p>
+    <p>开选前 1 分钟准备 MIS 选课页。请保持前台并展开课程类别，到点优先通过 select.do 提交，首选明确满员才换备选。</p>
     <div className="cred">
       <div className="row between">
         <strong><KeyRound/>{vault?.account || (vault?.locked ? '密钥不可用' : '手动登录')}</strong>
@@ -78,7 +78,7 @@ export function Setup({ workspace, reminder, start, clockText, syncing, sync, on
       {['09:00','13:00'].map(hour=><button key={hour} className="chip" onClick={()=>change(dateInput(preset(hour)))}>{hour}</button>)}
       {reminder && !reminder.fired && <button className="chip" onClick={()=>change(dateInput(reminder.at))}>同步提醒时间</button>}
     </div>
-    {vault?.account && <label className="check"><input type="checkbox" checked={login} onChange={e=>setLogin(e.target.checked)}/>进入 MIS 后使用已保存账号登录一次</label>}
+    {vault?.account && <label className="check"><input type="checkbox" checked={login} onChange={e=>setLogin(e.target.checked)}/>开选前 1 分钟用已保存账号登录 MIS</label>}
     <label className="check"><input type="checkbox" checked={confirm} onChange={e=>setConfirm(e.target.checked)}/>自动确认同课号、同班次的网页弹窗</label>
     <button className="primary wide" disabled={!todo || !Number.isFinite(at)} onClick={()=>{
       if (at <= Date.now()) { window.alert('请选择未来的开选时间。'); return }
@@ -109,7 +109,7 @@ export async function processPlan(run: Run, snapshot: Workspace, active: () => b
       marks[course.id] = 'pending'
       if (!mark({...marks})) return '本机记录写入失败，已停止。'
       progress('等待 ' + name + ' 的结果')
-      const answer: string = await desktop.submit(result.ticket, run.confirm)
+      const answer: string = await desktop.submit(result.ticket, run.confirm, true)
       if (!active()) return ''
       if (answer === 'full') {
         marks[course.id] = 'full'

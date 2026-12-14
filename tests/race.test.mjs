@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createAutopilot, schedule, warmsUp } from '../desktop/autopilot.cjs'
+import { createAutopilot, schedule } from '../desktop/autopilot.cjs'
 
 // Minimal fake selection. Every class resolves to a ready ticket, so the run always reaches the
 // submission path. `answer` decides what the page's own click reports, `lane` what a replay
@@ -66,13 +66,15 @@ test('schedule: groups without both code and section take the direct path', () =
   assert.equal(entries[2].direct, true, 'a missing section cannot be posted directly')
 })
 
-test('warming: only a plan without rounds or attempts is warmed two minutes early', () => {
-  const space = { courses: [course('a', 'AAA101', '01')], plan: [['a']] }
-  assert.equal(warmsUp({ space, race: { enabled: true, rounds: 1 } }), true)
-  assert.equal(warmsUp({ space, race: { enabled: false, rounds: 100 }, retries: 1 }), true)
-  assert.equal(warmsUp({ space, race: { enabled: true, rounds: 100, lanes: 3 } }), false)
-  assert.equal(warmsUp({ space, race: { enabled: true, rounds: 100, lanes: 3 }, retries: 20 }), false)
-  assert.equal(warmsUp({ space, race: { enabled: false, rounds: 100, lanes: 3 }, retries: 20 }), false)
+test('unconfirmed first response is not submitted again or passed to a backup', async () => {
+  const {pilot,clicks,replays,marks,logs} = harness({answer:()=>'pending'})
+  const space = {courses:[course('a','AAA101','01'),course('b','AAA101','02')],plan:[['a','b']]}
+  await pilot.arm({at:5_000_000_000 - 1,space,race:{enabled:true,rounds:100,lanes:3}})
+  await until(()=>logs.some(l=>l.includes('本轮')))
+  assert.equal(clicks.length,1)
+  assert.equal(replays.length,0)
+  assert.deepEqual(marks(),{a:'pending'})
+  pilot.stop()
 })
 
 test('race: primary rounds alone until full, then one pass turns to the backup', async () => {

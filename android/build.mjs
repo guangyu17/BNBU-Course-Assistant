@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join, resolve, relative } from 'node:path'
-import { schoolPage } from '../desktop/selection.cjs'
+import { schoolPage, interpret } from '../desktop/selection.cjs'
 import { readTimetablePage } from '../desktop/timetable.cjs'
 import { inSchoolPage } from './school.mjs'
 
@@ -55,7 +55,7 @@ await build({
 })
 copyFileSync('../public/book.svg', assets + '/ui/book.svg')
 writeFileSync(assets + '/timetable.js', '(' + readTimetablePage.toString() + ')')
-writeFileSync(assets + '/school.js', '(' + inSchoolPage.toString() + ').bind(null,' + schoolPage.toString() + ')')
+writeFileSync(assets + '/school.js', '(' + inSchoolPage.toString() + ').bind(null,' + schoolPage.toString() + ',' + interpret.toString() + ')')
 const svg = readFileSync('../public/book.svg')
 for (const [density, value] of Object.entries({mdpi:48, hdpi:72, xhdpi:96, xxhdpi:144, xxxhdpi:192})) {
   const mipmap = dir(out + '/res/mipmap-' + density)

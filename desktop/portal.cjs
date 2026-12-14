@@ -265,6 +265,9 @@ module.exports = function createPortal(win) {
     atLogin() {
       return current === 'mis' && views.get('mis')?.webContents.getURL().split(/[;?#]/, 1)[0] === sites.mis
     },
+    atElective() {
+      return current === 'mis' && views.get('mis')?.webContents.getURL().split(/[;?#]/, 1)[0] === ELECTIVE
+    },
     // Borrows extra MIS pages for a parallel run. `count` is the number of pages the run wants;
     // they are reused between runs and closed when the app closes.
     spares,
@@ -286,7 +289,10 @@ module.exports = function createPortal(win) {
       view.webContents.loadURL(target).catch(() => {})
       return true
     },
-    focus() { return win.isDestroyed() ? false : true },
+    focus() {
+      if (win.isMinimized()) win.restore()
+      if (!win.isVisible()) win.show()
+    },
     isVisible() { return !win.isDestroyed() && win.isVisible() && !win.isMinimized() },
     setBounds(value) {
       if (value && !['x','y','width','height'].every(k => Number.isInteger(value[k]) && value[k] >= 0)) return

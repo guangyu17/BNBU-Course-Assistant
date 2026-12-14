@@ -23,6 +23,7 @@ import org.json.JSONObject;
 final class Portal {
     static final String MIS = "https://mis.bnbu.edu.cn";
     static final String LOGIN = MIS + "/mis/login.jsp";
+    static final String ELECTIVE = MIS + "/mis/student/es/elective.do";
     static final String MINE = MIS + "/mis/student/tts/timetable.do";
     static final String NOTICE = "https://ar.bnbu.edu.cn/current_students/course_registration/Course_Selection.htm";
     private final MainActivity app;
@@ -161,7 +162,7 @@ final class Portal {
         state.put("host", allowed(actual) ? actual.getHost() : "");
         state.put("site", site);
         state.put("loginPage", url != null && LOGIN.equals(url.split("[;?#]", 2)[0]));
-        state.put("studentHome", url != null && (MIS + "/mis/usr/index.do").equals(url.split("[?#]", 2)[0]));
+        state.put("electivePage", url != null && ELECTIVE.equals(url.split("[;?#]", 2)[0]));
         state.put("back", page != null && page.web.canGoBack());
         state.put("forward", page != null && page.web.canGoForward());
         state.put("loading", page == null || page.loading);
@@ -250,7 +251,7 @@ final class Portal {
     }
     void openCourses() {
         if (active() != null) {
-            pages.get(site).load(MIS + "/mis/student/es/elective.do");
+            pages.get(site).load(ELECTIVE);
             notifyState();
         }
     }

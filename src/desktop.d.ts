@@ -4,7 +4,7 @@ export type Site = 'mis' | 'mine' | 'notice' | 'timetable'
 export type TimetableCourse = Pick<Course, 'code' | 'title' | 'section' | 'teacher' | 'slots'>
 export type TimetableReply = { status: 'ok'; term: string; courses: TimetableCourse[] } |
   { status: 'login' | 'unrecognized' | 'network' | 'busy' }
-export type PortalState = { site: Site; host: string; loading: boolean; back: boolean; forward: boolean; error: string; loginPage?: boolean; studentHome?: boolean }
+export type PortalState = { site: Site; host: string; loading: boolean; back: boolean; forward: boolean; error: string; loginPage?: boolean; electivePage?: boolean }
 export type Info = Pick<Course, 'code' | 'section' | 'title' | 'misId'>
 export type Ready = { status: 'ready'; info: Info; native: boolean; ticket: string }
 export type Issue = 'held' | 'busy' | 'inactive' | 'changed' | 'invalid' | 'ambiguous' | 'missing' | 'blocked' | 'category'
@@ -23,7 +23,7 @@ export type AutoEvent =
   | { kind: 'log'; line: string }
   | { kind: 'saved' }
   | { kind: 'marks'; marks: MarkMap }
-  | { kind: 'state'; phase: 'idle' | 'armed' | 'running'; at?: number; reason?: string }
+  | { kind: 'state'; phase: 'idle' | 'armed' | 'running'; preparing?: boolean; at?: number; reason?: string }
 
 declare global {
   interface Window {
@@ -34,7 +34,7 @@ declare global {
       observePortal(callback: (state: PortalState) => void): () => void
       readTimetable(source?: 'visible'|'catalog'): Promise<TimetableReply>
       inspect(course: Info | null): Promise<Inspection>
-      submit(ticket: string, confirm: boolean): Promise<Issue | 'confirmed' | 'clicked' | 'pending' | 'manual' | 'full' | 'chosen'>
+      submit(ticket: string, confirm: boolean, direct?: boolean): Promise<Issue | 'confirmed' | 'clicked' | 'pending' | 'manual' | 'full' | 'chosen'>
       release(course: Info): void
       cancelSelection(): void
       alert(kind: 'before' | 'open' | 'finished'): void
@@ -47,8 +47,8 @@ declare global {
       }
       auto: {
         arm(plan: AutoPlan): Promise<{ ok: boolean; error?: string }>
-        stop(): Promise<{ ok: boolean }>
-        state(): Promise<{ running: boolean; armed?: boolean; plan: SavedPlan | null } | null>
+        stop(): Promise<{ ok: boolean; error?: string }>
+        state(): Promise<{ running: boolean; armed?: boolean; preparing?: boolean; plan: SavedPlan | null } | null>
         reload(): Promise<boolean>
         observe(callback: (event: AutoEvent) => void): () => void
       }

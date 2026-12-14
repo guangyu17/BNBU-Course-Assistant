@@ -182,6 +182,11 @@ else {
     ipcMain.handle('auto:stop', e => {
       if (!own(e)) return { ok: false }
       autopilot.stop()
+      portal.selection.invalidate()
+      if (plan) {
+        plan.at = 0
+        if (!writePlan(plan)) return { ok:false, error:'本次任务已停止，但未能清除本机定时记录。' }
+      }
       return { ok: true }
     })
     ipcMain.handle('auto:state', e => {
@@ -189,6 +194,7 @@ else {
       const saved = readPlan()
       return {
         running: autopilot.running,
+        preparing: autopilot.preparing,
         armed: autopilot.armed,
         plan: saved ? {
           at: saved.at, autoConfirm: saved.autoConfirm, login: saved.login !== false,
@@ -208,7 +214,7 @@ else {
 
     const messages = {
       before: '选课时间将至，请打开 MIS，提前检查登录状态。',
-      open: '已到设定的开选时间，正在自动登录并按方案操作。',
+      open: '已到设定的开选时间，请查看学校 MIS。',
       finished: '本轮处理结束，请打开 MIS 已选清单核对。',
     }
     ipcMain.on('alert', (e, kind) => {

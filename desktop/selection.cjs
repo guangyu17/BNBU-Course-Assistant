@@ -8,7 +8,6 @@ const SCHOOL_ORIGIN = 'https://mis.bnbu.edu.cn'
 // The service answers in the page's own vocabulary. Only these answers decide anything; any
 // other body is an unknown result and the class is left for the student to check.
 const FULL = /已满|满员|名额不足|没有可用名额|无可用名额|人数上限|FULL|NOLONGERAVAILABLE|ATCAPACITY/i
-const DONE = /成功|已选上|已经选|SUCCESS|ENROLLED|HASBEENADDED/i
 
 function replayable(request, item) {
   if (!request || typeof request.url !== 'string' || String(request.method).toUpperCase() !== 'POST') return false
@@ -20,8 +19,9 @@ function replayable(request, item) {
   // The recorded form must name the very class this ticket was prepared for, so a stale request
   // from an earlier class can never be sent on behalf of this one.
   const text = Buffer.from(parts[0].bytes).toString('utf8')
-  if (!/(^|&)id=/.test(text) || !/(^|&)electiveTypeId=/.test(text)) return false
-  if (item.misId && !text.includes(encodeURIComponent(item.misId)) && !text.includes(item.misId)) return false
+  const fields = new URLSearchParams(text)
+  if (!fields.get('id') || !fields.get('electiveTypeId') || fields.getAll('id').length !== 1 ||
+      fields.getAll('electiveTypeId').length !== 1 || (item.misId && fields.get('id') !== item.misId)) return false
   item.outbound = { url: request.url, body: Buffer.from(parts[0].bytes) }
   return true
 }
@@ -42,11 +42,19 @@ async function post(browser, item) {
 // Reads the service's answer out of its own body. A redirect, an empty body or a server error is
 // not an answer: the request was taken but nothing said how it ended, so the class stays pending
 // and is never submitted again on the strength of a guess.
-function interpret(answer) {
-  const { status, text } = answer
-  if (FULL.test(text)) return 'full'
-  if (DONE.test(text)) return 'chosen'
-  return 'pending'
+function interpret({ status, text }) {
+  if (!(status >= 200 && status < 300) || !text || /<form\b|<html\b|<script\b/i.test(text)) return 'pending'
+  let message = text.trim()
+  if (message.startsWith('{') || message.startsWith('[')) {
+    let data
+    try { data = JSON.parse(message) } catch { return 'pending' }
+    message = String(data.message ?? data.msg ?? data.result ?? '')
+    if (data.success === false && !/已满|满员|名额不足|人数上限|\bFULL\b/i.test(message)) return 'pending'
+  }
+  if (/未成功|不成功|退课|未满|未选|\b(?:NOT|UNSUCCESSFUL|DROP|CANCEL|LOGIN)\b/i.test(message)) return 'pending'
+  const full = /已满|满员|名额不足|没有可用名额|无可用名额|人数上限|\bFULL\b|NO\s*LONGER\s*AVAILABLE|AT\s*CAPACITY/i.test(message)
+  const chosen = !/失败|ERROR|FAIL/i.test(message) && /成功|已选上|已经选|\bSUCCESS(?:FUL)?\b|\bENROLLED\b|HAS\s*BEEN\s*ADDED/i.test(message)
+  return full === chosen ? 'pending' : full ? 'full' : 'chosen'
 }
 
 // Standalone function serialized into an isolated world. The renderer cannot supply JS, selectors or URLs.
@@ -234,11 +242,13 @@ function schoolPage(op, args) {
   if (form?.querySelector('input[type="checkbox"]:checked,input[type="radio"]:checked') ||
       (native && rows.some(r => r.row !== row && form.contains(r.row)))) return fail('blocked')
   const controlKey = JSON.stringify([info, button.href, button.name, button.getAttribute('value'),
+    native && Array.from(form.elements).filter(el=>el.name === 'id' || el.name === 'electiveTypeId').map(el=>[el.name,el.value]),
     button.getAttribute('onclick'), button.formAction, form?.action, form?.method, button.formMethod])
   if (op === 'locate') {
     state?.guard.abort()
     const guard = new AbortController()
     globalThis.__bnbuSelection = { ticket: args.ticket, row, button, doc: row.ownerDocument, text: row.innerText,
+      typeValue: row.querySelector('input[type=hidden][id$="_type"]')?.value,
       code: clean(info.code), section: clean(info.section), phase: 'ready', native, controlKey, guard }
     const prepared = globalThis.__bnbuSelection
     // Direct interaction in the school page cancels the prepared action, including a pending confirmation.
@@ -254,9 +264,32 @@ function schoolPage(op, args) {
       { duration: 5000, easing: 'ease-out' })
     return { status: 'ready', info, native }
   }
-  if (op !== 'submit' || state?.ticket !== args.ticket || state.phase !== 'ready' || state.native !== native ||
+  if ((op !== 'submit' && op !== 'direct') || state?.ticket !== args.ticket || state.phase !== 'ready' || state.native !== native ||
       state.row !== row || state.button !== button || state.text !== row.innerText ||
       state.controlKey !== controlKey || !exposed(button)) return fail('changed')
+  if (op === 'direct') {
+    // Only the matched, enabled row can supply the IDs. The plan is never a request body.
+    const endpoint = origin + '/mis/student/es/select.do'
+    const type = row.querySelector('input[type=hidden][id$="_type"]')
+    if (type?.value !== state.typeValue) return fail('changed')
+    let fields
+    if (native) {
+      const action = button.hasAttribute('formaction') ? button.formAction : form.action
+      const method = button.hasAttribute('formmethod') ? button.formMethod : form.method
+      if (action !== endpoint || method !== 'post' || form.enctype !== 'application/x-www-form-urlencoded' ||
+          form.querySelector('input[type=file],input[type=password]')) return fail('fallback')
+      fields = new URLSearchParams(new FormData(form))
+      if (button.name) fields.append(button.name, button.value)
+    } else if (info.misId && type?.value && !type.disabled && type.id === info.misId + '_type') {
+      fields = new URLSearchParams({id: info.misId, electiveTypeId: type.value})
+    } else return fail('fallback')
+    if (!fields.get('id') || !fields.get('electiveTypeId')) return fail('fallback')
+    if (fields.getAll('id').length !== 1 || fields.getAll('electiveTypeId').length !== 1 ||
+        (info.misId && fields.get('id') !== info.misId) || (type?.value && fields.get('electiveTypeId') !== type.value))
+      return fail('changed')
+    state.phase = 'posting'
+    return { status:'form', url:endpoint, body:fields.toString() }
+  }
   state.phase = 'clicked'
   // Clicking a submit control runs both its listeners and Chromium's native form submission.
   button.click()
@@ -325,7 +358,7 @@ function selectionController(active, nativeNotice, taken) {
         return { ...result, ticket: args.ticket }
       } catch { return { status: 'inactive' } }
     },
-    async submit(ticket, autoConfirm) {
+    async submit(ticket, autoConfirm, preferDirect = false) {
       const item = prepared
       if (!item || item.args.ticket !== ticket || Date.now() > item.expires || active() !== item.wc) return 'changed'
       // The ticket stays on the object after the click so a replay can still name it, but a
@@ -336,6 +369,16 @@ function selectionController(active, nativeNotice, taken) {
       holds.set(item.identity, item.misId)
       const clickedAt = Date.now()
       try {
+        if (preferDirect) {
+          const form = await run(item.wc, 'direct', item.args)
+          if (epoch !== item.revision || active() !== item.wc) { holds.delete(item.identity); return 'changed' }
+          if (form.status === 'form') {
+            item.clickedAt = clickedAt
+            item.outbound = {url: SCHOOL_ORIGIN + SELECT_PATH, body: Buffer.from(form.body)}
+            return interpret(await post(item.wc.session, item.outbound))
+          }
+          if (form.status !== 'fallback') { holds.delete(item.identity); return form.status }
+        }
         const { status } = await run(item.wc, 'submit', item.args)
         if (status !== 'clicked') {
           holds.delete(item.identity)
@@ -373,14 +416,7 @@ function selectionController(active, nativeNotice, taken) {
         busy = false
       }
     },
-    // Sends the school's own selection form again, byte for byte, without touching the page.
-    //
-    // The bytes are not invented here. `taken()` returns the request the library observed for the
-    // click that armed this ticket: same address, same method, same form body. A replay is only
-    // made when the ticket still matches the prepared action, when that click is the one whose
-    // request was recorded, and when the recorded request is a POST to this origin's select
-    // endpoint. Anything else is a plain "not replayable", and the scheduler falls back to its
-    // click path rather than guess a URL.
+    // Reuse the initial row-bound form or the matching POST observed on a fallback click.
     //
     // A replay does not set `busy`: the scheduler fires several of them at once on purpose, and
     // serializing them here would defeat the lanes. Each one is an independent POST.
@@ -398,4 +434,4 @@ function selectionController(active, nativeNotice, taken) {
   }
 }
 
-module.exports = { selectionController, schoolPage }
+module.exports = { selectionController, schoolPage, interpret }

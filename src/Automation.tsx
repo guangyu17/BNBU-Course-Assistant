@@ -68,7 +68,6 @@ export function AutomationPanel({ space, marks, config, save, reminder, now, pha
 
   const armed = phase === 'armed'
   const running = phase === 'running'
-  const earlyLogin = config.retries <= 1 && !(config.race.enabled && config.race.rounds > 1)
   const past = config.at !== null && config.at <= now
   const presets = [nextSlotPreset(now, '09:00'), nextSlotPreset(now, '13:00')]
 
@@ -80,8 +79,8 @@ export function AutomationPanel({ space, marks, config, save, reminder, now, pha
       </span>
     </div>
     <p className="muted">
-      武装后按学校服务器时间倒计时，{earlyLogin ? '开选前约 2 分钟检查登录并加载选课页。' : '到点检查登录并加载选课页。'}
-      {config.race.enabled ? `遇到满员最多尝试 ${config.race.rounds} 轮，仍满员则切换同组备选。` : '到点按方案顺序选课，首选满员再换备选。'}
+      开选前 1 分钟准备 MIS 选课页，到点优先通过 select.do 提交。
+      {config.race.enabled ? `遇到满员最多尝试 ${config.race.rounds} 轮，仍满员则切换同组备选。` : '首选明确满员后再换备选。'}
     </p>
 
     <div className="cred">
@@ -122,7 +121,7 @@ export function AutomationPanel({ space, marks, config, save, reminder, now, pha
     <div className="stack-tight">
       <label className="check"><input type="checkbox" checked={config.login} disabled={running}
         onChange={e => save({ ...config, login: e.target.checked })}/>
-        {earlyLogin ? '开选前约 2 分钟自动登录 MIS 并加载选课页' : '到点自动用保存的账号登录 MIS'}
+        开选前 1 分钟用已保存账号登录 MIS
       </label>
       <label className="check"><input type="checkbox" checked={config.autoConfirm} disabled={running}
         onChange={e => save({ ...config, autoConfirm: e.target.checked })}/>
@@ -157,7 +156,7 @@ export function AutomationPanel({ space, marks, config, save, reminder, now, pha
         </div>
         <small>
           {config.race.mode === 'replay'
-            ? `第 1 轮点页面按钮校验并捕获真实表单，第 2 轮起每轮并发重发 ${config.race.lanes} 条；全部 ${config.race.rounds} 轮仍满员才改试备选。`
+            ? `首轮核对班次后优先直发表单，缺少字段时使用网页按钮。明确满员后每轮重发 ${config.race.lanes} 条，结果不明则停止。`
             : `每次提示满员后重新加载选课页并重新定位点击，最多 ${config.race.rounds} 次。`}
         </small>
       </>}
@@ -178,7 +177,7 @@ export function AutomationPanel({ space, marks, config, save, reminder, now, pha
           </button>
         : <button key="stop" className="wide" onClick={onStop}><Square/>停止自动化</button>}
     </div>
-    <small>{!vault?.account && '未保存账号，请先手动登录。'}武装后请切到「学校 MIS」，保持窗口可见。</small>
+    <small>{!vault?.account && '未保存账号，请先手动登录。'}准备时自动切到「学校 MIS」，请保持窗口可见并展开课程类别。</small>
 
     {log.length > 0 && <div className="stack-tight">
       <div className="row between"><small>执行日志（{log.length}）</small>

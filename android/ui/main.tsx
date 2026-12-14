@@ -43,6 +43,8 @@ function App() {
   const [portal, update] = useState<PortalState>()
   const [account, setAccount] = useState('')
   const [run, setRun] = useState<Run>()
+  const [preparing, prepare] = useState<Run>()
+  const coursePage = useRef<Run | undefined>(undefined)
   const [progress, status] = useState('')
   const active = useRef<Run | undefined>(undefined)
   const attempted = useRef<Run | undefined>(undefined)
@@ -87,6 +89,8 @@ function App() {
   function stop(reason: string) {
     active.current = undefined
     setRun(undefined)
+    prepare(undefined)
+    coursePage.current = undefined
     desktop.cancelSelection()
     status('')
     note(reason)
@@ -130,8 +134,15 @@ function App() {
     const fire = async () => {
       if (!live()) { cancel(); return }
       const left = run.at - Date.now() - (clock ?? 0)
-      if (left > 0) { timer = window.setTimeout(fire,Math.min(left,30000)); return }
+      if (left > 60000) { timer = window.setTimeout(fire, Math.min(left - 60000,30000)); return }
+      if (preparing !== run) {
+        prepare(run)
+        void desktop.portal('mis')
+        return
+      }
+      if (left > 0) { timer = window.setTimeout(fire, left); return }
       if (left < -15000) { stop('已错过开选时刻，请手动核对。'); return }
+      if (coursePage.current !== run) { timer = window.setTimeout(fire, 150); return }
       note('')
       try {
         const end = await processPlan(run,current.current,live,marks=>commit({marks}),status)
@@ -140,22 +151,30 @@ function App() {
     }
     void fire()
     return () => window.clearTimeout(timer)
-  }, [run, clock, !!progress])
+  }, [run, clock, preparing, !!progress])
   useEffect(() => {
     const pause = () => { if (active.current) stop('离开应用，定时选课已停止。请核对已操作的班次。') }
     window.addEventListener('android-pause', pause)
     return () => window.removeEventListener('android-pause', pause)
   }, [])
   useEffect(() => {
-    if (!run || !ready || progress) return
-    if (run.login && portal.loginPage && attempted.current !== run) {
-      attempted.current = run
-      void login()
-    } else if (portal.studentHome && opened.current !== run) {
+    coursePage.current = undefined
+    if (!run || preparing !== run || !ready || progress || active.current !== run) return
+    if (portal.loginPage) {
+      opened.current = undefined
+      if (run.login && attempted.current !== run) {
+        attempted.current = run
+        void login()
+      } else note('请在 MIS 完成登录，保持选课页打开。')
+    } else if (!portal.electivePage && opened.current !== run) {
       opened.current = run
       courses()
+    } else {
+      opened.current = run
+      coursePage.current = run
+      note('已进入选课页，请展开所需课程类别，等待开选。')
     }
-  }, [portal,run,progress])
+  }, [portal,run,preparing,progress])
   useEffect(() => {
     window.androidBack = () => {
       const dialog = document.querySelector<HTMLDialogElement>('dialog[open]')
@@ -187,7 +206,7 @@ function App() {
     </header>
     {message && <div className="banner" role="status"><span>{message}</span><button className="chip" onClick={()=>note('')}>关闭</button></div>}
     {page==='mis' && records.loginNote && <div className="banner auto-banner" role="status">{records.loginNote}</div>}
-    {run && <div className="banner auto-banner"><b>{progress || clockText + ' · ' + countdown(run.at-corrected)}</b>
+    {run && <div className="banner auto-banner"><b>{progress || (preparing === run ? '准备选课' : clockText) + ' · ' + countdown(run.at-corrected)}</b>
       <button className="chip" onClick={()=>stop('已停止。请核对已操作的班次。')}><Square/>停止</button></div>}
     {page === 'plan' && <Plan space={ws[ws.scope]} save={space=>commit({[ws.scope]:space})} example={example}
       switchMode={()=>commit({scope:example?'personal':'example'})} preview={()=>records.open('preview')} portal={()=>go('mis')}
