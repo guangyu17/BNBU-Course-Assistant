@@ -1,0 +1,17 @@
+node_modules/
+dist/
+release/
+artifacts/
+.tools/
+.taste-skill/
+*.log
+.env*
+*.local
+.vscode/
+.idea/
+.DS_Store
+user_info.json
+courseList.csv
+*.pfx
+*.key
+*.pem
