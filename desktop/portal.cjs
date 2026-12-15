@@ -127,6 +127,9 @@ module.exports = function createPortal(win) {
       session: browser, nodeIntegration: false, sandbox: true,
       contextIsolation: true, webSecurity: true, devTools: false,
     } })
+    // A detached view starts at 0 × 0. Give its row and button hit tests
+    // a real viewport without attaching the view to the user's window.
+    view.setBounds({ x: 0, y: 0, width: 1280, height: 960 })
     const wc = view.webContents
     const worker = { view, wc, issue: '', torn: false }
     wc.on('will-navigate', event => { if (!allowed(event.url)) event.preventDefault() })
@@ -140,11 +143,15 @@ module.exports = function createPortal(win) {
       const url = wc.getURL()
       return allowed(url) && new URL(url).origin === SCHOOL ? wc : null
     }, () => '', taken)
+    wc.on('did-start-navigation', event => { if (event.isMainFrame) worker.selection.invalidate() })
     worker.open = async () => {
       if (worker.torn) return false
       worker.issue = ''
       try { await wc.loadURL(ELECTIVE) } catch { worker.issue = '页面加载失败'; return false }
-      return true
+      // loadURL resolves at did-finish-load, before the view can be inspected.
+      if (wc.isLoadingMainFrame()) await new Promise(resolve => wc.once('did-stop-loading', resolve))
+      // A category chooser or login page cannot take jobs from the ready list.
+      return (await worker.selection.inspect(null)).status === 'list'
     }
     extra.push(worker)
     return worker

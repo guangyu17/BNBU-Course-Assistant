@@ -29,6 +29,7 @@ function replayable(request, item) {
 async function post(browser, item) {
   const response = await browser.fetch(item.url, {
     method: 'POST',
+    signal: AbortSignal.timeout(8000),
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: item.body,
     credentials: 'include',
@@ -169,8 +170,7 @@ function schoolPage(op, args) {
   }
   // --- Outcome ---------------------------------------------------------------
   // After our click the school page states its own result: a notice box, a dialog, or the row
-  // itself. Only that rendered statement is read. A "full" verdict for the class just clicked
-  // is what lets the scheduler move on to the backup in the same second.
+  // itself. An explicit "full" verdict can qualify the group for the next backup wave.
   if (op === 'outcome') {
     if (state && (state.ticket !== args.ticket || state.phase !== 'clicked')) return fail('waiting')
     const full = /已满|满员|名额不足|没有可用名额|无可用名额|人数上限|CLASSISFULL|COURSEISFULL|CLASSFULL|COURSEFULL|ISFULL|NOLONGERAVAILABLE|ATCAPACITY/i
@@ -301,14 +301,20 @@ function selectionController(active, nativeNotice, taken) {
   let busy = false
   let epoch = 0
   const holds = new Map()
+  // One page highlight, but separate receipts for submitted classes in this wave.
+  const submitted = new Map()
   const key = c => JSON.stringify([c.code, c.section].map(s => s.normalize('NFKC').replace(/\s+/g, '').toUpperCase()))
-  const invalidate = () => { prepared = undefined; epoch++ }
+  const invalidate = () => { prepared = undefined; submitted.clear(); epoch++ }
   function run(wc, op, args) {
     const code = `(${schoolPage})(${JSON.stringify(op)},${JSON.stringify(args)})`
     return wc.executeJavaScriptInIsolatedWorld(1008, [{ code }])
   }
   return {
     invalidate,
+    finishWave() {
+      if (prepared?.fired) prepared = undefined
+      submitted.clear()
+    },
     release(course) {
       if (busy || typeof course?.code !== 'string' || typeof course?.section !== 'string') return
       for (const [k, id] of holds) {
@@ -334,7 +340,8 @@ function selectionController(active, nativeNotice, taken) {
     },
     async inspect(value) {
       if (busy) return { status: 'busy' }
-      invalidate()
+      prepared = undefined
+      const revision = ++epoch
       const wc = active()
       if (!wc) return { status: 'inactive' }
       const args = { ticket: randomUUID() }
@@ -347,7 +354,7 @@ function selectionController(active, nativeNotice, taken) {
         }
         if (!(course.code && course.section || course.misId && course.title)) return { status: 'invalid' }
         args.course = course
-      }      const revision = epoch
+      }
       try {
         const result = await run(wc, value === null ? 'read' : 'locate', args)
         if (epoch !== revision || wc !== active()) return { status: 'changed' }
@@ -358,7 +365,7 @@ function selectionController(active, nativeNotice, taken) {
         return { ...result, ticket: args.ticket }
       } catch { return { status: 'inactive' } }
     },
-    async submit(ticket, autoConfirm, preferDirect = false) {
+    async submit(ticket, autoConfirm, preferDirect = false, posted) {
       const item = prepared
       if (!item || item.args.ticket !== ticket || Date.now() > item.expires || active() !== item.wc) return 'changed'
       // The ticket stays on the object after the click so a replay can still name it, but a
@@ -375,7 +382,11 @@ function selectionController(active, nativeNotice, taken) {
           if (form.status === 'form') {
             item.clickedAt = clickedAt
             item.outbound = {url: SCHOOL_ORIGIN + SELECT_PATH, body: Buffer.from(form.body)}
-            return interpret(await post(item.wc.session, item.outbound))
+            const response = post(item.wc.session, item.outbound).then(interpret)
+            // Release the DOM only once this request has actually started. A
+            // button fallback keeps the page until its dialog has settled.
+            posted?.()
+            return response
           }
           if (form.status !== 'fallback') { holds.delete(item.identity); return form.status }
         }
@@ -409,9 +420,7 @@ function selectionController(active, nativeNotice, taken) {
         }
         return 'pending'
       } catch { return 'pending' } finally {
-        // A click whose form was never observed cannot be replayed, so the ticket is dropped and
-        // the scheduler falls back to its click path. The hold stays: the click happened, and an
-        // unknown outcome must never be submitted again.
+        if (posted && item.outbound && epoch === item.revision) submitted.set(ticket, item)
         if (!item.outbound && prepared === item) prepared = undefined
         busy = false
       }
@@ -421,7 +430,7 @@ function selectionController(active, nativeNotice, taken) {
     // A replay does not set `busy`: the scheduler fires several of them at once on purpose, and
     // serializing them here would defeat the lanes. Each one is an independent POST.
     async replay(ticket, autoConfirm) {
-      const item = prepared
+      const item = submitted.get(ticket) ?? prepared
       if (!item || item.args.ticket !== ticket || Date.now() > item.expires || active() !== item.wc) return 'changed'
       if (!item.clickedAt || !item.outbound) return 'changed'
       const browser = item.wc.session

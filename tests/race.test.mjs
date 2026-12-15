@@ -20,8 +20,9 @@ function harness({ answer = () => 'full', lane = () => 'full', marks = {}, when 
       when.reads = (when.reads ?? 0) + 1
       return { status: 'ready', ticket: 't-' + value.code + value.section }
     },
-    async submit(ticket, autoConfirm) {
+    async submit(ticket, autoConfirm, direct, posted) {
       clicks.push([ticket, autoConfirm, name])
+      if (direct) posted?.()
       return answer(ticket)
     },
     async replay(ticket, autoConfirm) {
@@ -53,6 +54,46 @@ function harness({ answer = () => 'full', lane = () => 'full', marks = {}, when 
 const course = (id, code, section) => ({ id, code, section, title: code + ' ' + section, misId: '' })
 const tick = ms => new Promise(r => setTimeout(r, ms))
 const until = async (check, tries = 400) => { for (let i = 0; i < tries; i++) { if (check()) return true; await tick(25) } return false }
+
+for (const pages of [1,2,4]) test('wave: five direct primaries overlap on '+pages+' page(s); backups wait for the slowest reply', async () => {
+  const first = Promise.withResolvers()
+  const second = Promise.withResolvers()
+  const {pilot,clicks,marks} = harness({spare:pages-1,answer: ticket=>{
+    if (ticket === 't-B1') return first.promise
+    if (ticket === 't-B2') return second.promise
+    return ticket==='t-A1' || ticket==='t-A2' ? 'full' : 'chosen'
+  }})
+  const plan = [['A1','A2','A3'],['B1','B2'],['C1'],['D1'],['E1']]
+  const space = {plan,courses:plan.flat().map(id=>course(id,id[0],id[1]))}
+  await pilot.arm({at:5_000_000_000-1,space,pages})
+  try {
+    assert.ok(await until(()=>clicks.length>=5,40))
+    assert.deepEqual(clicks.map(([t])=>t).sort(), ['t-A1','t-B1','t-C1','t-D1','t-E1'])
+    first.resolve('full')
+    assert.ok(await until(()=>clicks.length>=7,40))
+    assert.deepEqual(clicks.slice(5).map(([t])=>t).sort(), ['t-A2','t-B2'])
+    second.resolve('chosen')
+    assert.ok(await until(()=>!pilot.running,40))
+    assert.equal(clicks[7][0],'t-A3')
+    assert.equal(marks().A2,'full')
+    assert.equal(marks().B2,'pending')
+  } finally {
+    pilot.stop()
+    first.resolve('pending')
+    second.resolve('pending')
+  }
+})
+
+test('wave: prior full stays in the backup round and a mixed result never promotes', async () => {
+  let n = 0
+  const {pilot,clicks,marks} = harness({answer:t=>t==='t-A2'?'chosen':'full',lane:()=>++n===1?'full':'pending'})
+  const plan = [['A1','A2'],['B1','B2'],['C1','C2']]
+  const space = {plan,courses:plan.flat().map(id=>course(id,id[0],id[1]))}
+  await pilot.arm({at:5_000_000_000-1,space,marks:{A1:'full',C1:'pending'},race:{enabled:true,rounds:2,lanes:2}})
+  assert.ok(await until(()=>!pilot.running,40))
+  assert.deepEqual(clicks.map(([t])=>t),['t-B1','t-A2'])
+  assert.equal(marks().B1,'pending')
+})
 
 test('schedule: groups without both code and section take the direct path', () => {
   const space = {
@@ -97,7 +138,7 @@ test('race: primary rounds alone until full, then one pass turns to the backup',
   assert.equal(replays.filter(([t]) => t === 't-AAA10101').length, 4, 'the primary ran its whole plan first')
   assert.deepEqual(marks(), { a: 'full', b: 'full' })
   assert.equal(logs.some(l => l.includes('第 3/3 轮')), true)
-  assert.equal(logs.some(l => l.includes('立即改试备选')), true)
+  assert.equal(logs.some(l => l.includes('第 1 备选')), true)
   assert.equal(navigations.filter(u => String(u).includes('elective.do')).length, 1, 'replays never reload')
 })
 

@@ -57,6 +57,11 @@ async function run() {
 async function firstRun() {
   check(document.documentElement.scrollWidth===innerWidth,'手机首页无横向溢出')
   check(!button('模拟提交') && !!button('课表记录'),'已替换模拟提交')
+  await click('使用条款与免责声明')
+  const terms = document.querySelector('dialog[open] .terms-text')
+  check(terms.textContent.includes('严禁利用本软件直接或间接获利') && terms.textContent.includes('免责声明与责任限制')
+    && terms.scrollWidth===terms.clientWidth,'离线查看非商业许可与免责声明')
+  document.querySelector('dialog button[aria-label="关闭"]').click()
   await click('体验示例')
   await click('预览选后课表')
   check(document.querySelectorAll('.day-list .lesson').length===3 && !book().entries.length &&
@@ -85,7 +90,7 @@ async function exercisePlan() {
   await click('全选当前结果')
   await click('加入方案')
   const plan = workspace().personal
-  check(plan.plan.length===2 && plan.courses.length===3 && plan.courses[0].section==='001', '读取 3 个班次，分 2 组，保留前导零')
+  check(plan.plan.length===5 && plan.courses.length===6 && plan.courses[0].section==='001', '读取 6 个班次，分 5 组，保留前导零')
   check(plan.courses[1].slots[0].day===2 && book().snapshot.courses.length===1,'候选班次时段仅用于方案')
   const {code,title,section} = plan.courses[0]
   const ticket = await desktop.inspect({code,title,section})
@@ -99,8 +104,8 @@ async function exercisePlan() {
   await wait(300)
   await click('集中核验')
   await click('比对当前页')
-  await until('等待核验完成',()=>document.querySelectorAll('.verify-group .good').length===3)
-  check(document.querySelectorAll('.verify-group .good').length===3, '集中核验逐行比对')
+  await until('等待核验完成',()=>document.querySelectorAll('.verify-group .good').length===6)
+  check(document.querySelectorAll('.verify-group .good').length===6, '集中核验逐行比对')
   await click('选课清单')
   await click('在 MIS 定位班次')
   await click('确认并提交一次')
@@ -110,7 +115,7 @@ async function exercisePlan() {
   await click('清空标记')
   await desktop.portal('clear')
   await wait(500)
-  check((await desktop.inspect(null)).status!=='list' && workspace().personal.courses.length===3, '清会话保留方案')
+  check((await desktop.inspect(null)).status!=='list' && workspace().personal.courses.length===6, '清会话保留方案')
   localStorage.setItem('bnbu.android.slot',dateInput(Date.now()+67000))
   await click('我的方案')
   await click('进入 MIS 待选')
@@ -127,17 +132,19 @@ async function exercisePlan() {
   await click('进入 MIS 待选')
   await until('未进入倒计时',()=>document.querySelector('.auto-banner'))
   await until('未提前准备选课页',()=>document.querySelector('.banner')?.textContent.includes('已进入选课页'),5500)
+  await click('检查表单')
+  await until('未读到开选前的两种表单结构',()=>document.querySelector('.banner')?.textContent.includes('1 个 select.do 表单，5 个行内选课标识'))
   check(!Object.keys(workspace().marks).length,'选课页已就绪，尚未提交')
-  await until('定时任务未结束',()=>!document.querySelector('.auto-banner'),16500)
+  await until('定时任务未结束',()=>!document.querySelector('.auto-banner'),22000)
   const marks = workspace().marks
   const values = plan.courses.map(c=>marks[c.id] || '-')
-  check(values.join(',')==='full,pending,pending','首轮直发、满员换备选、未知结果冻结：'+values.join('/'))
+  check(values.join(',')==='full,pending,pending,pending,pending,pending','五门首选同时等待回执，整轮结束后再提交备选')
   await until('未展示选后实际课表',()=>document.querySelectorAll('.day-list .lesson').length===2)
   check(book().snapshot.courses.length===2 && book().snapshot.courses.some(c=>c.section==='002' && c.teacher==='Teacher B') &&
     book().entries.some(e=>e.result==='success' && e.course.section==='002'),
-    '选后课表自动更新，精确匹配成功班次')
+    '无回执核对课表后补交一次，自动匹配成功班次')
   await click('选课历史')
-  check(book().entries.length===4 && book().entries.some(e=>e.result==='failed') && book().entries.some(e=>e.result==='pending') &&
+  check(book().entries.length===7 && book().entries.some(e=>e.result==='failed') && book().entries.some(e=>e.result==='pending') &&
     document.documentElement.scrollWidth===innerWidth,'保留历次结果，未明确的仍待核验')
   await click('学校 MIS')
   await until('未回到原网页',()=>button('读取本页课程'))

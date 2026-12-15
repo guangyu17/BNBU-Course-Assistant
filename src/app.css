@@ -61,6 +61,15 @@ nav .current:after{content:"";position:absolute;inset:auto 10px -1px;height:3px;
 .heading,.columns{max-width:1320px;margin:auto}
 .heading{margin-bottom:26px;gap:24px}
 .heading p{margin-top:7px;font-size:15px}
+.terms-link{width:100%;max-width:1320px;display:flex;justify-content:space-between;flex-wrap:wrap;height:auto;gap:4px 12px;margin:0 auto 16px;padding:9px 13px;background:var(--soft);border-color:var(--line);font-size:13px}
+.terms-link span{display:flex;align-items:center;gap:6px}
+.terms-link span:last-child,.terms-link svg{color:var(--blue)}
+.terms-link svg{width:16px;height:16px}
+.terms-text{max-height:65vh;overflow-y:auto;overscroll-behavior:contain;padding-right:8px}
+.terms-text section+section{margin-top:18px}
+.terms-text p{line-height:1.8;margin-top:5px;color:#30466d}
+.terms-text section:nth-child(2){padding:14px;border-left:3px solid var(--blue);background:var(--tint)}
+.terms-text section:nth-child(2) p:first-of-type{font-weight:700;color:var(--ink)}
 .columns{display:grid;align-items:start;gap:24px;grid-template-columns:minmax(0,1fr) clamp(310px,27vw,368px)}
 .columns.reverse{grid-template-columns:315px minmax(0,1fr)}
 .panel{border:1px solid var(--line);border-radius:16px;box-shadow:0 4px 15px #16356805;min-width:0}

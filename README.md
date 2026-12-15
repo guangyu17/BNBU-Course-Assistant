@@ -2,8 +2,14 @@
   <img src="./assets/readme/hero.svg" width="100%" alt="BNBU_Course_Helper · 面向北师港浸大（BNBU）学生的 Windows、macOS、Android 选课规划、课表预览、提前校时和定时选课与 MIS 并排核验工具">
 </p>
 
+> [!IMPORTANT]
+> **仅限非商业使用，严禁利用本软件或修改版直接、间接获利。** 禁止收费代抢、售卖源码或安装包、付费群分发、捆绑收费及广告引流变现。
+>
+> **下载即表示你已阅读、理解并同意[《非商业使用许可、使用条款与免责声明》](./LICENSE)。** 请在下载前阅读，若不同意请勿下载或使用。本条款适用于自 v0.1.2 起随附本条款的版本。旧版授权见[许可范围](#许可范围与致谢)。
+
 <p align="center">
-  <a href="https://github.com/guangyu17/BNBU_Course_Helper/releases/latest"><strong>下载正式版</strong></a>
+  <a href="#下载与安装"><strong>下载与安装</strong></a>
+  · <a href="#使用条款与免责声明">使用条款与免责声明</a>
   · <a href="#快速上手">快速上手</a>
   · <a href="#课表与记录">课表与记录</a>
   · <a href="android/README.md">安卓版说明</a>
@@ -12,17 +18,27 @@
 
 **BNBU 选课助手**帮助北师港浸大的同学整理首选和备选班次、检查时间冲突，并在内置浏览器中使用学校 MIS。
 
+## 使用条款与免责声明
+
+**BNBU 选课助手由学生独立开发，非学校官方产品。** 仅用于本人选课及非商业学习、教学、研究。请遵守学校选课规定和 MIS 使用规则，保护个人账号、密码及课表信息。
+
+- **真实操作**：确认提交或启用定时选课后，软件会按设置向学校发送真实申请。请核对学期、课程、班次、备选顺序和时间。停止任务无法撤回已发送的申请。
+- **选课风险**：本软件免费按现状提供，不承诺抢课成功、操作准时或课表完整。网络、设备、账号状态及学校系统变更都可能影响结果。请以 MIS 正式记录为准，结果不明时先核验再重试。
+- **责任范围**：因错误配置、违规操作、账号保管不当或第三方系统故障造成的损失，由相应责任方依法承担。依法不得免除或限制的责任不受本声明影响。
+
+完整条款见 [LICENSE](./LICENSE)，也可在三端「我的方案 → 使用条款与免责声明」离线查阅。如需说明或举报收费行为，请通过 [Issues](https://github.com/guangyu17/BNBU_Course_Helper/issues) 联系维护者，隐去个人信息。
+
 ## 下载与安装
 
-**最新正式版：[v0.1.1](https://github.com/guangyu17/BNBU_Course_Helper/releases/tag/v0.1.1)** · Windows、macOS、Android
+**当前正式版：[v0.1.2](https://github.com/guangyu17/BNBU_Course_Helper/releases/tag/v0.1.2)。** 下载前请阅读[非商业使用许可、使用条款与免责声明](./LICENSE)。选择与你的设备对应的安装包，下载后可用下方的 SHA-256 文件核对完整性。
 
 | 平台 | 正式版下载 | 使用方式 |
 | --- | --- | --- |
-| Windows x64 | [下载 ZIP](https://github.com/guangyu17/BNBU_Course_Helper/releases/download/v0.1.1/BNBU_Course_Helper-0.1.1-Win64.zip) | 完整解压后运行 `BNBU_Course_Helper.exe`，保留同目录的文件。 |
-| macOS · Apple 芯片 | [下载 ZIP](https://github.com/guangyu17/BNBU_Course_Helper/releases/download/v0.1.1/BNBU_Course_Helper-0.1.1-Mac-arm64.zip) | 解压后将应用拖入「应用程序」。此构建未附 Apple 开发者签名。 |
-| Android 8.0+ | [下载 APK](https://github.com/guangyu17/BNBU_Course_Helper/releases/download/v0.1.1/BNBU_Course_Helper-0.1.1-Android.apk) | 在手机上打开 APK 安装，需要 Android System WebView 105 或更新版本。 |
+| Windows x64 | [下载 ZIP](https://github.com/guangyu17/BNBU_Course_Helper/releases/download/v0.1.2/BNBU_Course_Helper-0.1.2-Win64.zip) | 完整解压后运行 `BNBU_Course_Helper.exe`，保留同目录的文件。 |
+| macOS 13+ · Apple 芯片 | [下载 ZIP](https://github.com/guangyu17/BNBU_Course_Helper/releases/download/v0.1.2/BNBU_Course_Helper-0.1.2-Mac-arm64.zip) | 解压后打开 `00-安装指南.html`，将应用拖入「应用程序」。本版未使用 Apple 开发者 ID 签名或公证。 |
+| Android 8.0+ | [下载 APK](https://github.com/guangyu17/BNBU_Course_Helper/releases/download/v0.1.2/BNBU_Course_Helper-0.1.2-Android.apk) | 在手机上打开 APK 安装，需要 Android System WebView 105 或更新版本。 |
 
-[正式版更新说明](https://github.com/guangyu17/BNBU_Course_Helper/releases/tag/v0.1.1) · [SHA-256 校验文件](https://github.com/guangyu17/BNBU_Course_Helper/releases/download/v0.1.1/SHA256SUMS.txt)
+[正式版更新说明](https://github.com/guangyu17/BNBU_Course_Helper/releases/tag/v0.1.2) · [SHA-256 校验文件](https://github.com/guangyu17/BNBU_Course_Helper/releases/download/v0.1.2/SHA256SUMS.txt)
 
 ## 快速上手
 
@@ -59,9 +75,10 @@ v0.1.1 将原来的「模拟提交」替换为「课表与记录」（安卓端�
 
 **三端在开选前 1 分钟检查登录并准备选课页。** 距开选不足 1 分钟时启用，会立即开始准备。有效会话直接复用，启用自动登录后，未登录时使用已保存账号。准备阶段不会提交选课。到点核对班次后，首轮优先通过 MIS 的 `select.do` 提交，缺少直发字段时改用页面上的选课按钮。手动选课仍需确认。
 
-- **Windows / macOS**：在「抢课自动化」设置北京时间和满员处理方式，确认方案后点击「武装自动化」。准备时自动切换到「学校 MIS」，请保持窗口可见，按需展开课程类别。单次、多轮和刷新重选共用相同的准备时间。具体时间以[当期教务通知](https://ar.bnbu.edu.cn/current_students/course_registration/Course_Selection.htm)为准。
+- **提交顺序**：先提交各门课的首选，直发每批最多 6 门并行。所有首选处理完后，明确满员的课程一起进入第一备选，再按相同规则处理第二备选。例：A、B、C 三门首选中，A 先报满员，B 还在等回执，A 的备选会等 B、C 处理完再提交。
+- **Windows / macOS**：在「抢课自动化」设置北京时间和满员处理方式，确认方案后点击「武装自动化」。准备时自动切换到「学校 MIS」，请保持窗口可见，按需展开课程类别。单页支持多门直发；增加页面数可同时定位多个班次。具体时间以[当期教务通知](https://ar.bnbu.edu.cn/current_students/course_registration/Course_Selection.htm)为准。
 - **Android**：选择未来的开选时间，点击「进入 MIS 待选」。请保持应用在前台并打开课程列表。离开应用会停止定时任务。详见[安卓版说明](android/README.md)。
-- **结果核对**：满员时可切换同组备选。结果未知时保留待核验标记，避免重复提交。请在「学校 MIS → 集中核验」中比对学校已选清单，确认后标记结果。
+- **结果核对**：结果未知时保留待核验，暂停同组备选。安卓直发无回执时会先读课表，未查到该课且原表单仍有效才补交一次。请在「学校 MIS → 集中核验」中比对学校已选清单，确认后标记结果。
 
 <p align="center">
   <img src="./assets/readme/workflow.svg" width="100%" alt="桌面端流程：方案预览、校时、选课与核验">
@@ -103,8 +120,10 @@ node android/build.mjs # 在 android/release/ 生成本机签名的 APK
 
 桌面构建输出到 `release/`。各安装包均附 SHA-256 校验文件。安卓签名文件只保存在本机，更新安装需要沿用原签名。
 
-## 致谢与开源许可
+## 许可范围与致谢
+
+本项目自 v0.1.2 起采用[非商业使用许可](./LICENSE)。允许非商业学习、修改和无偿分享，分发时须保留许可及署名，修改版须标明改动。**严禁以任何形式利用本软件或修改版获利。**
+
+[v0.1.0](https://github.com/guangyu17/BNBU_Course_Helper/blob/v0.1.0/LICENSE) 和 [v0.1.1](https://github.com/guangyu17/BNBU_Course_Helper/blob/v0.1.1/LICENSE) 保留原 Apache 2.0 授权。第三方组件继续适用各自的许可证，详见 [NOTICE](./NOTICE) 和安装包内的 `licenses` 目录。
 
 本项目由学生独立设计与实现，课程表格识别兼容了 [UIC-MIS-ROBBER](https://github.com/iloveuic/UIC-MIS-ROBBER/blob/63eaf92d8f678f6da1fc2045eedb0a6f429a4652/get_courses.py) 的三列课程表格式（未复用其源码、浏览器驱动或账号配置方式）。更多交互与安全边界设计详见 [docs/design.md](./docs/design.md)。
-
-遵循 [Apache License 2.0](./LICENSE) 开源。

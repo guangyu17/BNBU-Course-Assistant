@@ -15,7 +15,9 @@ final class Selection {
     private final Portal portal;
     private final String probe;
     private final Map<String, String> held = new HashMap<>();
+    private final Map<String, String> unanswered = new HashMap<>();
     private int generation;
+    private int lookup;
     private JSONObject prepared;
     private long expires;
     private String identity;
@@ -27,7 +29,7 @@ final class Selection {
         probe = app.asset("school.js");
     }
 
-    void invalidate() { generation++; prepared = null; }
+    void invalidate() { generation++; lookup++; prepared = null; unanswered.clear(); }
 
     private static String key(JSONObject course) {
         return Normalizer.normalize(course.optString("code") + "\n" + course.optString("section"),
@@ -62,8 +64,9 @@ final class Selection {
     }
 
     void inspect(JSONObject course, int id) {
-        invalidate();
-        int version = generation;
+        // Locating another row supersedes the current highlight, not a POST in flight.
+        prepared = null;
+        int version = ++lookup;
         WebView web = portal.active();
         if (web == null) { app.resolve(id, "{\"status\":\"inactive\"}"); return; }
         Map<String, Object> params = new HashMap<>();
@@ -79,7 +82,7 @@ final class Selection {
         }
         JSONObject args = new JSONObject(params);
         run(web, course == null ? "read" : "locate", args, result -> {
-            if (generation != version || portal.active() != web) {
+            if (lookup != version || portal.active() != web) {
                 app.resolve(id, "{\"status\":\"changed\"}");
                 return;
             }
@@ -88,7 +91,11 @@ final class Selection {
                 JSONObject info = result.optJSONObject("info");
                 identity = key(info);
                 misId = info.optString("misId");
-                if (held.containsKey(identity) || (!misId.isEmpty() && held.containsValue(misId))) {
+                String prior = course.optString("retryOf");
+                boolean allowed = prior.isEmpty()
+                        ? !held.containsKey(identity) && (misId.isEmpty() || !held.containsValue(misId))
+                        : identity.equals(unanswered.remove(prior)) && misId.equals(held.get(identity));
+                if (!allowed) {
                     app.resolve(id, "{\"status\":\"held\"}");
                     return;
                 }
@@ -121,38 +128,45 @@ final class Selection {
         prepared = null;
         int version = generation;
         String courseKey = identity;
+        boolean retry = args.optJSONObject("course").has("retryOf");
+        if (retry && !data.optBoolean("direct")) { app.resolve(id, "\"changed\""); return; }
         held.put(courseKey, misId);
         run(web, data.optBoolean("direct") ? "direct" : "submit", args, result -> {
+            if (generation != version || web != portal.active()) { app.resolve(id, "\"pending\""); return; }
             String status = result.optString("status");
             if (status.matches("changed|ambiguous|blocked|invalid|inactive|missing")) {
-                held.remove(courseKey);
+                if (!retry) held.remove(courseKey);
                 app.resolve(id, JSONObject.quote(status));
             } else if ("posting".equals(status)) {
-                check(web, args, version, id, false, 0, "pending");
+                app.posted(args.optString("ticket"));
+                check(web, args, version, id, false, 0, "pending", courseKey);
             } else if ("clicked".equals(status)) {
-                check(web, args, version, id, data.optBoolean("autoConfirm"), 0, "clicked");
+                check(web, args, version, id, data.optBoolean("autoConfirm"), 0, "clicked", courseKey);
             } else app.resolve(id, "\"pending\"");
         });
     }
 
-    private void check(WebView web, JSONObject args, int version, int id, boolean confirm, int count, String last) {
+    private void check(WebView web, JSONObject args, int version, int id, boolean confirm, int count, String last, String courseKey) {
         new android.os.Handler(app.getMainLooper()).postDelayed(() -> {
             if (generation != version || web != portal.active()) { app.resolve(id, "\"pending\""); return; }
             run(web, "outcome", args, result -> {
+                if (generation != version || web != portal.active()) { app.resolve(id, "\"pending\""); return; }
                 String verdict = result.optString("status");
-                if ("full".equals(verdict) || "chosen".equals(verdict)) {
+                if ("no-receipt".equals(verdict) && !args.optJSONObject("course").has("retryOf")) {
+                    unanswered.put(args.optString("ticket"), courseKey);
                     app.resolve(id, JSONObject.quote(verdict));
-                } else if ("pending".equals(verdict) || count >= ("pending".equals(last) ? 58 : 10)
-                        || generation != version || web != portal.active()) {
+                } else if ("full".equals(verdict) || "chosen".equals(verdict) || "unavailable".equals(verdict)) {
+                    app.resolve(id, JSONObject.quote(verdict));
+                } else if ("pending".equals(verdict) || "no-receipt".equals(verdict) || count >= ("pending".equals(last) ? 58 : 10)) {
                     app.resolve(id, JSONObject.quote(last));
                 } else if (confirm) {
                     run(web, "confirm", args, response -> {
                         String state = response.optString("status");
-                        if ("confirmed".equals(state)) check(web, args, version, id, false, count + 1, state);
-                        else if ("waiting".equals(state)) check(web, args, version, id, true, count + 1, last);
+                        if ("confirmed".equals(state)) check(web, args, version, id, false, count + 1, state, courseKey);
+                        else if ("waiting".equals(state)) check(web, args, version, id, true, count + 1, last, courseKey);
                         else app.resolve(id, "\"manual\"");
                     });
-                } else check(web, args, version, id, false, count + 1, last);
+                } else check(web, args, version, id, false, count + 1, last, courseKey);
             });
         }, 140);
     }

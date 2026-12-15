@@ -9,6 +9,7 @@ import { join, resolve, relative } from 'node:path'
 import { schoolPage, interpret } from '../desktop/selection.cjs'
 import { readTimetablePage } from '../desktop/timetable.cjs'
 import { inSchoolPage } from './school.mjs'
+import { copyLicenses } from '../scripts/licenses.mjs'
 
 process.chdir(fileURLToPath(new URL('.', import.meta.url)))
 const win = process.platform === 'win32'
@@ -39,6 +40,7 @@ run(process.execPath, '../node_modules/typescript/bin/tsc', '-p', 'tsconfig.json
 rmSync(out, { recursive:true, force:true })
 dir(release)
 const assets = dir(out + '/assets')
+await copyLicenses(assets + '/licenses')
 await build({
   root: resolve('ui'), configFile:false, publicDir:false, base:'./',
   cacheDir:resolve('build/vite'),

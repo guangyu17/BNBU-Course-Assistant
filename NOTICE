@@ -1,6 +1,12 @@
 BNBU_Course_Helper · BNBU Course Assistant
 Copyright 2026 guangyu17 and contributors
 
+Non-commercial use only. Direct or indirect profit from this software is prohibited.
+Downloading this version means accepting the license, terms of use and disclaimer
+in LICENSE. These restrictions apply to project content distributed under these
+terms, starting with v0.1.2. Earlier Apache-2.0 grants and third-party licenses
+remain in force.
+
 An independent student project. No endorsement by BNBU is implied.
 The workflow and courseList.csv import format were inspired by
 iloveuic/UIC-MIS-ROBBER (https://github.com/iloveuic/UIC-MIS-ROBBER).

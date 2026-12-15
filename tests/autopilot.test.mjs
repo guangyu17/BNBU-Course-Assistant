@@ -72,7 +72,7 @@ test('autopilot: clicks in order, journals before clicking, no second attempt', 
 
 // Primary comes back "full" from the school page: the backup of the same group is clicked in the
 // same pass, each class still exactly once, and the primary is recorded as full.
-test('autopilot: full on the primary switches to the backup immediately', async () => {
+test('autopilot: a full primary promotes the backup in the next wave', async () => {
   const clicks = []
   const logs = []
   let saved = null
@@ -100,7 +100,7 @@ test('autopilot: full on the primary switches to the backup immediately', async 
   } finally { Date.now = realNow }
   assert.deepEqual(clicks, ['t-AAA10101', 't-AAA10102'], 'primary once, then the backup once')
   assert.deepEqual(saved, { a: 'full', b: 'pending' })
-  assert.equal(logs.some(l => l.includes('立即改试备选')), true)
+  assert.equal(logs.some(l => l.includes('第 1 备选')), true)
   pilot.stop()
 })
 

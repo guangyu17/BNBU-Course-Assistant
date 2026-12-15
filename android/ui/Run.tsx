@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Clock, KeyRound, Play, Trash2 } from 'lucide-react'
-import { beijing, dateInput, timestamp, type Course, type Reminder, type Workspace } from '../../src/model.ts'
+import { beijing, dateInput, timestamp, type Reminder, type Workspace } from '../../src/model.ts'
 import { queue } from '../../src/plan.ts'
 import { Modal } from '../../src/Plan.tsx'
 import type { VaultStatus } from '../../src/desktop.d.ts'
@@ -56,7 +56,7 @@ export function Setup({ workspace, reminder, start, clockText, syncing, sync, on
   }
   return <section className="panel pad stack auto">
     <h2><Clock/>定时选课</h2>
-    <p>开选前 1 分钟准备 MIS 选课页。请保持前台并展开课程类别，到点优先通过 select.do 提交，首选明确满员才换备选。</p>
+    <p>开选前 1 分钟准备 MIS 选课页。请保持前台并展开课程类别。到点并行提交首选，每批最多 6 门。整轮结束后，仅明确满员的课程进入下一顺位。</p>
     <div className="cred">
       <div className="row between">
         <strong><KeyRound/>{vault?.account || (vault?.locked ? '密钥不可用' : '手动登录')}</strong>
@@ -82,48 +82,10 @@ export function Setup({ workspace, reminder, start, clockText, syncing, sync, on
     <label className="check"><input type="checkbox" checked={confirm} onChange={e=>setConfirm(e.target.checked)}/>自动确认同课号、同班次的网页弹窗</label>
     <button className="primary wide" disabled={!todo || !Number.isFinite(at)} onClick={()=>{
       if (at <= Date.now()) { window.alert('请选择未来的开选时间。'); return }
-      if (window.confirm('将在 ' + beijing(at) + ' 按个人方案操作学校页面，共 ' + todo + ' 门待办。确认启动？'))
+      if (window.confirm('将在 ' + beijing(at) + ' 提交真实申请，共 ' + todo + ' 门待办。首选每批最多 6 门并行，整轮结束后再提交备选。直发无回执且核对课表未见该课时，会补交一次。若学校入账延迟，可能重复提交。确认启动？'))
         start({at, confirm, login:!!vault?.account && login})
     }}><Play/>{!todo ? '请先加入待选课程' : !Number.isFinite(at) ? '请先设置开选时间' : '进入 MIS 待选 · ' + todo + ' 门'}</button>
-    <small>启动后自动校时并保持屏幕常亮，离开应用会停止本次任务。结果不明时暂停并保留待核验记录。</small>
+    <small>直发无回执时先处理其他课程，核对课表后原班次最多补交一次。离开应用即停止，已发出的申请无法撤回。</small>
     {edit && <Credentials initial={vault?.account || ''} onSaved={onAccountSaved} close={()=>{setEdit(false);refresh()}}/>}
   </section>
-}
-
-// Each permission to run is scoped to one foreground session. Before any click,
-// persist the hold; only a fresh, class-specific response can advance the group.
-export async function processPlan(run: Run, snapshot: Workspace, active: () => boolean,
-  mark: (marks: Workspace['marks']) => boolean, progress: (text: string) => void) {
-  const marks = {...snapshot.marks}
-  let completed = 0
-  for (const {group,next} of queue(snapshot.personal, marks)) {
-    if (!next) continue
-    for (const course of group.filter(c=>!marks[c.id])) {
-      if (!active()) return ''
-      const { code, section, title, misId }: Course = course
-      const name = (code || title) + ' ' + section
-      progress('正在定位 ' + name)
-      const result = await desktop.inspect({code,section,title,misId})
-      if (!active()) return ''
-      if (result.status !== 'ready') return name + ' 定位失败，请检查登录状态、课程类别和班次。'
-      marks[course.id] = 'pending'
-      if (!mark({...marks})) return '本机记录写入失败，已停止。'
-      progress('等待 ' + name + ' 的结果')
-      const answer: string = await desktop.submit(result.ticket, run.confirm, true)
-      if (!active()) return ''
-      if (answer === 'full') {
-        marks[course.id] = 'full'
-        if (!mark({...marks})) return '保存失败，请核验已选清单。'
-        continue
-      }
-      if (answer === 'chosen') { completed++; break }
-      if (['changed','ambiguous','blocked','inactive','missing','invalid','held','busy'].includes(answer)) {
-        delete marks[course.id]
-        mark({...marks})
-        return name + ' 页面已变化或不可用，已停止。'
-      }
-      return name + ' 待核验，请查看网页提示和已选清单。'
-    }
-  }
-  return '本轮结束，' + completed + ' 门收到成功提示。请在集中核验中核对已选清单。'
 }

@@ -80,3 +80,34 @@ test('one-use review is bound to same page, and cannot be replayed after navigat
   controller.release(course)
   assert.equal((await controller.inspect(course)).status,'ready')
 })
+test('same-page direct replies and retries remain bound to their original class',async()=>{
+  const slow = Promise.withResolvers()
+  const bodies = []
+  const wc = {
+    async executeJavaScriptInIsolatedWorld(world,[{code}]) {
+      const [op,args] = JSON.parse('['+code.slice(code.lastIndexOf(')("')+2,-1)+']')
+      if (op==='locate') return {status:'ready',info:args.course}
+      assert.equal(op,'direct')
+      return {status:'form',body:'id='+args.course.code+'&electiveTypeId=X'}
+    },
+    session:{async fetch(url,{body}) {
+      bodies.push(body.toString())
+      if (bodies.length===1) return slow.promise
+      return new Response('选课成功')
+    }},
+  }
+  const controller = driver.selectionController(()=>wc)
+  const a = await controller.inspect({code:'A',section:'01'})
+  const posted = Promise.withResolvers()
+  const first = controller.submit(a.ticket,true,true,posted.resolve)
+  await posted.promise
+  const b = await controller.inspect({code:'B',section:'02'})
+  assert.equal(await controller.submit(b.ticket,true,true,()=>{}),'chosen')
+  slow.resolve(new Response('名额已满'))
+  assert.equal(await first,'full')
+  assert.equal(await controller.replay(a.ticket,true),'chosen')
+  assert.deepEqual(bodies,['id=A&electiveTypeId=X','id=B&electiveTypeId=X','id=A&electiveTypeId=X'])
+  controller.finishWave()
+  assert.equal(await controller.replay(a.ticket,true),'changed')
+  assert.equal(await controller.replay(b.ticket,true),'changed')
+})

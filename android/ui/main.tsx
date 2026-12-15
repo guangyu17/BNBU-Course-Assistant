@@ -9,7 +9,8 @@ import { Records } from '../../src/Records.tsx'
 import { useRecords } from '../../src/useRecords.ts'
 import { ReminderEditor } from '../../src/Automation.tsx'
 import type { PortalState } from '../../src/desktop.d.ts'
-import { processPlan, Setup, type Run } from './Run.tsx'
+import { Setup, type Run } from './Run.tsx'
+import { processPlan } from './schedule.ts'
 import '../../src/app.css'
 import './mobile.css'
 
@@ -100,6 +101,14 @@ function App() {
     note(result.note || result.error || '')
   }
   function courses() { window.__AndroidHost.send('mis:classes','null') }
+  async function checkForms() {
+    const result = await desktop.inspect(null)
+    if (!run || active.current !== run) return
+    if (result.status !== 'list') { note('未读到课程列表，请展开课程类别。'); return }
+    const {forms,fields} = (result as typeof result & {hints:{forms:number; fields:number}}).hints
+    note('当前可见 ' + result.rows.length + ' 个班次，' + forms + ' 个 select.do 表单，' +
+      fields + ' 个行内选课标识。仅检查网页，开选时再核对目标班次。')
+  }
   useEffect(() => {
     void records.syncOnStart()
     const timer = setInterval(()=>tick(Date.now()), 1000)
@@ -159,6 +168,10 @@ function App() {
   }, [])
   useEffect(() => {
     coursePage.current = undefined
+    if (run && progress && active.current === run && (!ready || !portal.electivePage)) {
+      stop('选课页已变化，已停止后续提交。请核对已操作的班次。')
+      return
+    }
     if (!run || preparing !== run || !ready || progress || active.current !== run) return
     if (portal.loginPage) {
       opened.current = undefined
@@ -166,9 +179,11 @@ function App() {
         attempted.current = run
         void login()
       } else note('请在 MIS 完成登录，保持选课页打开。')
-    } else if (!portal.electivePage && opened.current !== run) {
-      opened.current = run
-      courses()
+    } else if (!portal.electivePage) {
+      if (opened.current !== run) {
+        opened.current = run
+        courses()
+      }
     } else {
       opened.current = run
       coursePage.current = run
@@ -223,10 +238,11 @@ function App() {
     {page === 'mis' && <>
       <div className={'address row' + (portal?.loginPage ? ' login-page' : '')}>
         <span className="grow">{portal?.host || '学校浏览器'}</span>
+        {run && !progress && ready && portal.electivePage && <button className="text" onClick={checkForms}>检查表单</button>}
         {account && <button className="text" disabled={!ready || busy || !!progress || records.signing} onClick={login}><KeyRound/>登录</button>}
         <button className="text" disabled={!ready || busy || !!progress || records.signing} onClick={courses}>选课页</button>
-        <button className="text" disabled={records.disabled || portal?.loading}
-          onClick={()=>records.read(portal?.site==='mine'?'visible':'mis')}>{records.reading?'读取中':'读取课表'}</button>
+        {!run && <button className="text" disabled={records.disabled || portal?.loading}
+          onClick={()=>records.read(portal?.site==='mine'?'visible':'mis')}>{records.reading?'读取中':'读取课表'}</button>}
       </div>
       <School records={records} space={ws.personal} marks={ws.marks} save={space=>commit({personal:space})} mark={marks=>commit({marks})}
         setBusy={lock} back={()=>go('plan')}/>

@@ -1,14 +1,12 @@
 // Builds the desktop bundle for a target platform.
 //
 //   node scripts/package.mjs            # host platform
-//   node scripts/package.mjs --mac      # Apple silicon .app + .zip, cross-built on Windows
+//   node scripts/package.mjs --mac      # Apple silicon ZIP + manual installation guide
 //   node scripts/package.mjs --win      # x64 portable folder + .zip
 //
-// A cross-built macOS bundle is assembled from Electron's own official zip, so it runs on an
-// Apple silicon Mac, but it is not code signed. macOS Gatekeeper will refuse the first launch
-// of an unsigned app that came from the internet; the README explains the one-time
-// "Open Anyway" step. Nothing here forges signatures.
-import { cp, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
+// The Mac ZIP has no Developer ID signature or notarization. Ship the installation
+// guide alongside the .app so it can be read before the first launch.
+import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { deflateRawSync } from 'node:zlib'
@@ -16,6 +14,7 @@ import path from 'node:path'
 import electron from 'electron'
 import { createPackage, listPackage } from '@electron/asar'
 import { path7za } from '7zip-bin'
+import { copyLicenses } from './licenses.mjs'
 
 const argv = new Set(process.argv.slice(2))
 const target = argv.has('--mac') ? 'darwin' : argv.has('--win') ? 'win32' : process.platform
@@ -42,7 +41,6 @@ const appFiles = [
   'LICENSE',
   'NOTICE',
 ]
-const licenseModules = ['react', 'react-dom', 'papaparse', 'scheduler', 'lucide-react']
 
 await mkdir('release', { recursive: true })
 await mkdir('artifacts', { recursive: true })
@@ -53,7 +51,7 @@ async function buildAsar() {
   const src = path.join(stage, 'app')
   await mkdir(src)
   for (const file of appFiles) await cp(file, path.join(src, file), { recursive: true })
-  await writeFile(path.join(src, 'package.json'), JSON.stringify({ name, version, main, productName }))
+  await writeFile(path.join(src, 'package.json'), JSON.stringify({ name, version, main, productName, license: manifest.license }))
   const archive = path.join(stage, 'app.asar')
   await createPackage(src, archive)
   const entries = listPackage(archive).map(file => file.replaceAll('\\', '/'))
@@ -63,12 +61,12 @@ async function buildAsar() {
   return archive
 }
 
-async function copyLicenses(dir) {
-  await mkdir(dir, { recursive: true })
-  for (const mod of licenseModules) {
-    try { await cp(`node_modules/${mod}/LICENSE`, path.join(dir, mod + '.txt')) } catch {}
-  }
-  for (const file of ['LICENSE', 'NOTICE']) await cp(file, path.join(dir, file))
+async function copyInstructions(dir) {
+  await copyLicenses(path.join(dir, 'licenses'))
+  // Electron ships its own LICENSE at the Windows bundle root.
+  const readme = await readFile('README.md', 'utf8')
+  await writeFile(path.join(dir, '使用说明.md'), readme.replaceAll('(./LICENSE)', '(./licenses/LICENSE)')
+    .replaceAll('(./NOTICE)', '(./licenses/NOTICE)'))
 }
 
 function hashOf(buffer) {
@@ -97,8 +95,7 @@ async function buildWindows() {
   })
   await cp(electron, path.join(bundle, productName + '.exe'))
   await cp(await buildAsar(), path.join(bundle, 'resources', 'app.asar'))
-  await cp('README.md', path.join(bundle, '使用说明.md'))
-  await copyLicenses(path.join(bundle, 'licenses'))
+  await copyInstructions(bundle)
   const zip = folder + '.zip'
   execFileSync(path7za, ['a', '-tzip', '-mx=5', '-bso0', zip, folder], { cwd: stage })
   execFileSync(path7za, ['t', '-bso0', zip], { cwd: stage })
@@ -115,14 +112,16 @@ const PLIST = `<?xml version="1.0" encoding="UTF-8"?>
   <key>CFBundleDisplayName</key><string>%DISPLAY%</string>
   <key>CFBundleExecutable</key><string>%DISPLAY%</string>
   <key>CFBundleIconFile</key><string>electron.icns</string>
-  <key>CFBundleIdentifier</key><string>io.github.guangyu17.bnbu_course_helper</string>
+  <key>CFBundleIdentifier</key><string>io.github.guangyu17.bnbu-course-helper</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>%DISPLAY%</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>%VERSION%</string>
   <key>CFBundleVersion</key><string>%VERSION%</string>
-  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.education</string>
+  <key>NSPrincipalClass</key><string>AtomApplication</string>
+  <key>NSMainNibFile</key><string>MainMenu</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSRequiresAquaSystemAppearance</key><false/>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
@@ -130,12 +129,10 @@ const PLIST = `<?xml version="1.0" encoding="UTF-8"?>
 </plist>
 `
 
-// PNG -> .icns without macOS tooling. An ICNS file is a header plus typed chunks, and each
-// chunk is a PNG of a fixed size; macOS 10.7+ reads PNG bytes directly for `ic07`+ chunks.
-// Only the largest size is embedded; macOS downscales it for every other slot.
+// The app icon in dist is a 256 x 256 PNG (ICNS type ic08).
 function buildIcns(png) {
   const head = Buffer.alloc(8)
-  head.write('ic07', 0, 4, 'ascii')
+  head.write('ic08', 0, 4, 'ascii')
   head.writeUInt32BE(png.length + 8, 4)
   const body = Buffer.concat([head, png])
   const header = Buffer.alloc(8)
@@ -144,8 +141,7 @@ function buildIcns(png) {
   return Buffer.concat([header, body])
 }
 
-// Zip store-only writer: a minimal but valid archive containing one .app tree. Used because
-// macOS tooling (`ditto`, `codesign`) is not available on the Windows build machine.
+// Preserve Unix modes and relative symlink targets when building the ZIP on Windows.
 const CRC_TABLE = (() => {
   const table = new Int32Array(256)
   for (let n = 0; n < 256; n++) {
@@ -161,32 +157,15 @@ function crc32(buffer) {
   return (c ^ -1) >>> 0
 }
 
-// A zip entry cannot carry a Windows junction faithfully (`readlink` would return an absolute
-// Windows path), so the original relative targets from Electron's own archive are handed to the
-// walker directly and the local junctions exist only so the build can traverse the tree.
-//
-// Executable bits have the same problem: Windows reports every file as 0644 and a widened
-// `stat().mode` that says nothing about Unix bits. The truth is the permission string in
-// Electron's archive (`Attributes = -rwxr-xr-x`), so it is passed in as `modes` and wins.
-async function walk(root, prefix = '', known = new Map(), modes = new Map()) {
+async function walk(root, prefix, modes) {
   const out = []
   for (const entry of await readdir(root, { withFileTypes: true })) {
     const full = path.join(root, entry.name)
     const rel = prefix ? `${prefix}/${entry.name}` : entry.name
-    if (known.has(rel)) {
-      out.push({ name: rel, link: known.get(rel) })
-      continue
-    }
-    let info
-    try { info = await lstat(full) } catch { continue }
-    if (info.isSymbolicLink()) {
-      // Any link 7-Zip did preserve; mirror the relative text as reported by the filesystem.
-      out.push({ name: rel, link: (await readlink(full)).replaceAll('\\', '/') })
-      continue
-    }
+    const info = await lstat(full)
     if (info.isDirectory()) {
       out.push({ name: rel + '/', dir: true })
-      out.push(...await walk(full, rel, known, modes))
+      out.push(...await walk(full, rel, modes))
     } else if (info.isFile()) {
       // Prefer the archived Unix mode; fall back to Windows' idea of the bits.
       const archived = modes.get(rel)
@@ -263,8 +242,8 @@ function zipStore(files, folder) {
 //   Attributes =  lrwxr-xr-x      (Unix permission string, first char `l`)
 //   Size = <n>                    (the length of the target text)
 //   Method = Store                (links are never compressed)
-// The target itself is the entry payload. For Electron the only links are `Versions/Current ->
-// A`, a fixed convention, so the target is derived from the path rather than read back.
+// The target is the entry payload. Preserve it verbatim: a framework's binary,
+// Resources, Libraries and Helpers all point through Versions/Current.
 //
 // The same `Attributes` line is the only place the exec bit survives a Windows build, so every
 // regular file's mode is collected here too and replayed into the output archive.
@@ -301,25 +280,13 @@ async function readArchiveIndex(zipPath) {
     const mode = unixMode(attr)
     if (mode === null) continue
     if (/^l/.test(attr)) {
-      const target = /\/Versions\/Current$/.test(rel) ? 'A' : path.posix.basename(rel)
+      const target = execFileSync(path7za, ['x', '-so', zipPath, rel], { encoding: 'utf8' })
       links.push({ path: rel, target })
       continue
     }
     modes.set(rel, (/^d/.test(attr) ? 0o040000 : 0o100000) | mode)
   }
   return { links, modes }
-}
-
-async function restoreSymlinks(root, links) {
-  for (const { path: rel, target } of links) {
-    const full = path.join(root, rel)
-    await rm(full, { force: true, recursive: false })
-    await mkdir(path.dirname(full), { recursive: true })
-    // 'junction' is the only link type Windows grants without elevation, but it only applies to
-    // directories; file links fall back to 'file'. In practice these are all directory aliases.
-    try { await symlink(target, full, 'junction') }
-    catch { try { await symlink(target, full, 'file') } catch {} }
-  }
 }
 
 async function buildMac() {
@@ -333,13 +300,9 @@ async function buildMac() {
   })
   const unpacked = path.join(stage, 'electron')
   await mkdir(unpacked)
-  // 7-Zip cannot create Unix symlinks from a Windows host: the entries land as empty files or
-  // vanish outright (the framework version aliases). Read the metadata first, extract, then
-  // rebuild every link by hand so the .app stays structurally identical to Electron's own.
-  // The same table carries each file's Unix mode, which Windows cannot reproduce.
+  // Transfer links ZIP-to-ZIP without requiring Windows symlink privileges.
   const { links, modes } = await readArchiveIndex(zipPath)
-  execFileSync(path7za, ['x', '-tzip', '-bso0', '-y', zipPath, '-o' + unpacked])
-  await restoreSymlinks(unpacked, links)
+  execFileSync(path7za, ['x', '-tzip', '-bso0', '-y', zipPath, '-o' + unpacked, ...links.map(link => '-x!' + link.path)])
   const bundleSrc = path.join(unpacked, 'Electron.app')
   if (!(await stat(bundleSrc)).isDirectory()) throw Error('Electron 压缩包结构不符合预期。')
 
@@ -349,8 +312,7 @@ async function buildMac() {
   const resources = path.join(bundleSrc, 'Contents', 'Resources')
   const iconPng = await readFile(path.join('dist', 'icon.png'))
   await writeFile(path.join(resources, 'electron.icns'), buildIcns(iconPng))
-  await copyLicenses(path.join(resources, 'licenses'))
-  await cp('README.md', path.join(resources, '使用说明.md'))
+  await copyInstructions(resources)
 
   const info = PLIST.replaceAll('%DISPLAY%', productName).replaceAll('%VERSION%', version)
   await writeFile(path.join(bundleSrc, 'Contents', 'Info.plist'), info)
@@ -361,12 +323,9 @@ async function buildMac() {
   if (!binary) throw Error('找不到 Electron 可执行文件。')
   await rename(path.join(macos, binary), path.join(macos, productName))
 
-  const app = path.join(stage, folder + '.app')
-  await rename(bundleSrc, app)
-  // Helper apps inside Frameworks keep their own names; only the top-level bundle is renamed.
-  // Electron's archive lists paths under `Electron.app/...`, so re-root both tables.
+  // Keep the installed name stable so an update replaces the previous app.
+  const appName = productName + '.app'
   const rebase = rel => rel.replace(/^Electron\.app\//, '')
-  const known = new Map(links.map(({ path: rel, target }) => [rebase(rel), target]))
   const archived = new Map([...modes].map(([rel, mode]) => [rebase(rel), mode]))
   // The executable was called `Electron` in the archive and is `productName` now.
   const renamed = archived.get('Contents/MacOS/Electron')
@@ -374,12 +333,19 @@ async function buildMac() {
   archived.set('Contents/Info.plist', 0o100644)
   archived.delete('Contents/MacOS/Electron')
 
-  const files = await walk(app, '', known, archived)
+  const files = await walk(bundleSrc, '', archived)
+  for (const link of links) files.push({ name: rebase(link.path), link: link.target })
+  const guide = path.join(stage, '00-安装指南.html')
+  await cp('macos/00-安装指南.html', guide)
   const zip = path.join(stage, folder + '.zip')
-  await writeFile(zip, zipStore(files, path.basename(app)))
+  await writeFile(zip, zipStore([
+    { name: path.basename(guide), data: await readFile(guide) },
+    { name: appName + '/', dir: true },
+    ...files.map(file => ({ ...file, name: appName + '/' + file.name })),
+  ], folder))
   execFileSync(path7za, ['t', '-bso0', zip], { cwd: stage })
   const sum = hashOf(await readFile(zip))
-  return publish(app, [[zip, sum]])
+  return publish(guide, [[zip, sum]])
 }
 
 const result = target === 'darwin' ? await buildMac() : await buildWindows()

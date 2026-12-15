@@ -1,9 +1,9 @@
 {
   "name": "bnbu-course-helper",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "BNBU_Course_Helper · BNBU 选课助手，多课程规划、选课历史与 MIS 个人课表",
   "author": "guangyu17",
-  "license": "Apache-2.0",
+  "license": "SEE LICENSE IN LICENSE",
   "private": true,
   "repository": "https://github.com/guangyu17/BNBU_Course_Helper",
   "type": "module",

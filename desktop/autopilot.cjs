@@ -4,6 +4,7 @@ const { describe: describeClock } = require('./clock.cjs')
 // Prepare the signed-in course page ahead of the deadline. Only the timed
 // execution path can submit; manual submissions stay with the page control.
 const PREPARE = 60_000
+const BATCH_SIZE = 6
 const base = 'https://mis.bnbu.edu.cn'
 const ELECTIVE = base + '/mis/student/es/elective.do'
 
@@ -189,8 +190,7 @@ function createAutopilot({ portal, selection, vault, send, onMark, onMarkValue, 
       : null
   }
 
-  // How many MIS pages a run may use. One is the plain route; more splits the plan's groups
-  // across pages so two groups are never waiting on each other.
+  // Pages can locate rows independently. Direct submissions can also overlap on one page.
   function pagesOf(config) {
     const want = Math.trunc(Number(config?.pages)) || 1
     return Math.min(Math.max(want, 1), 4)
@@ -206,96 +206,83 @@ function createAutopilot({ portal, selection, vault, send, onMark, onMarkValue, 
   }
 
   async function processPlan(snapshot, preparedPages) {
-    // `snapshot` is the armed configuration: { at, autoConfirm, space, marks, retries, race }.
     const marks = { ...snapshot.marks }
     const entries = schedule(snapshot.space, marks)
-    if (!entries.length) { log('方案里没有待办的班次。'); return '已完成' }
-    const pages = pagesOf(snapshot)
-    log(pages > 1
-      ? `开始按方案处理 ${entries.length} 门课，${pages} 个页面并行。`
-      : `开始按方案顺序处理 ${entries.length} 门课。`)
-    if (pages > 1) return parallel(snapshot, marks, entries, pages, preparedPages)
-    const handled = await runGroups(snapshot, marks, entries, selection)
+    if (!entries.length) { log('方案里没有待办的班次。'); return }
+    const pages = [onMain()]
+    const count = pagesOf(snapshot)
+    if (preparedPages) pages.push(...preparedPages)
+    else if (count > 1) {
+      const spare = portal.spares(count - 1)
+      const opened = await Promise.all(spare.map(w => w.open().catch(() => false)))
+      spare.forEach((w, i) => { if (opened[i]) pages.push(onSpare(w)) })
+    }
+    if (config !== snapshot) return
+    log(`开始处理 ${entries.length} 门课，${pages.length} 个页面并行处理，首选全部结束后再处理备选。`)
+    const depth = Math.max(...entries.map(e => snapshot.space.plan[e.index].length))
+    let handled = 0
+    for (let rank = 0; rank < depth && config === snapshot; rank++) {
+      // Keep the original priority, including before a restart where an
+      // earlier choice is already marked full. A failed lookup never promotes.
+      const wave = schedule(snapshot.space, marks).filter(e => snapshot.space.plan[e.index][rank] === e.course.id)
+      if (!wave.length) continue
+      log((rank ? `第 ${rank} 备选` : '首选') + `：${wave.length} 门，同一顺位处理完再进入下一顺位。`)
+      try {
+        const results = await startWave(snapshot, marks, wave, pages)
+        if (config !== snapshot) return
+        // Only after every first attempt has settled may retries use the page.
+        // A page still owns its own confirmation controls and retry tickets.
+        await Promise.all(pages.map(async page => {
+          for (const job of results) {
+            if (config !== snapshot) return
+            if (job.page !== page) continue
+            const { entry, found, first } = job
+            const c = entry.course
+            const status = await race(c, found, route(snapshot, entry), page, snapshot, first)
+            if (config !== snapshot) return
+            if (status === 'full' && !journal(marks, c.id, 'full')) throw Error('无法保存满员记录。')
+            if (status === 'full' || status === 'chosen') handled++
+          }
+        }))
+      } finally {
+        for (const page of pages) page.finishWave?.()
+      }
+    }
+    if (config !== snapshot) return
     onMark()
     log(handled ? `本轮处理了 ${handled} 门课。请打开 MIS 已选清单逐门核对。`
-      : '本轮没有完成任何点击。请打开 MIS 已选清单核对。')
-    return handled ? '已完成' : '未处理'
+      : '本轮未收到明确结果。请打开 MIS 已选清单核对。')
   }
 
-  // Runs the entries one after another on the given controller. Returns how many classes were
-  // actually handled, so the caller can report a whole pass.
-  async function runGroups(snapshot, marks, entries, page, firstIndex = 0) {
-    let handled = 0
-    let reloaded = false
-    for (const [i, entry] of entries.entries()) {
-      const index = firstIndex + i
-      // Primary first. If the school page answers "full" for it, the backup of the same group is
-      // tried at once, in this same pass, instead of waiting for another round.
-      const queue = [entry.course, ...entry.backups]
-      const plan = route(snapshot, entry)
-      const reloadMode = plan?.mode === 'reload'
-      for (const [rank, c] of queue.entries()) {
-        if (config !== snapshot) return handled
-        const label = `${index + 1}. ${c.title} ${c.code || c.misId || ''} ${c.section || ''}`.replace(/\s+/g, ' ').trim()
-        // A reload route leaves the list behind after its first submission: load it again before
-        // the next entry, because the buttons on the old page no longer belong to a live list.
-        if (reloaded) {
-          reloaded = false
-          const back = typeof page.reload === 'function'
-            ? await page.reload()
-            : await reenter(snapshot, page)
-          if (!back) { log('选课页未能重新加载，本轮到为止。'); return handled }
-        }
-        const found = await page.inspect({ code: c.code, section: c.section, title: c.title, misId: c.misId })
-        if (config !== snapshot) return handled
-        if (found.status === 'category') { log('当前页需要先点开课程类别，已停止。'); return handled }
-        if (found.status !== 'ready') {
-          log(`${label}：本页没有可点击的匹配行（${found.status}），交给人工处理。`)
-          continue
-        }
-        // Journal before the click: an unknown outcome must never be clicked twice. Marks are
-        // merged under a lock so two pages finishing at once cannot lose each other's entry.
-        if (!journal(marks, c.id, 'pending')) { log('无法保存待核验记录，已停止。'); return handled }
-        const status = await race(c, found, label, plan, page, snapshot)
-        if (status === 'reload') {
-          if (!journal(marks, c.id, 'full')) { log('无法保存满员记录，已停止。'); return handled }
-          handled++
-          log(`${label}：每次点击都被告知满员，已记满员。`)
-          const next = queue[rank + 1]
-          if (next) {
-            log(`立即改试备选：${next.title} ${next.code || ''} ${next.section || ''}`.replace(/\s+/g, ' '))
-            reloaded = reloadMode
-            await wait(150)
+  // Limit outstanding first attempts even if a whole catalog was imported.
+  // A direct form frees the page after dispatch, not after the network reply.
+  async function startWave(snapshot, marks, entries, pages) {
+    const results = []
+    for (let offset = 0; offset < entries.length && config === snapshot; offset += BATCH_SIZE) {
+      const batch = entries.slice(offset, offset + BATCH_SIZE)
+      const issued = []
+      let cursor = 0
+      await Promise.all(pages.map(async page => {
+        while (cursor < batch.length && config === snapshot) {
+          const entry = batch[cursor++]
+          const c = entry.course
+          const found = await page.inspect({ code:c.code, section:c.section, title:c.title, misId:c.misId })
+          if (config !== snapshot) return
+          if (found.status !== 'ready') {
+            log(`${c.code || c.title} ${c.section || ''}：无法定位（${found.status}），跳过该组。`)
             continue
           }
-          log('这一组没有更多备选，下一组。')
-          reloaded = reloadMode
-          break
+          if (!journal(marks, c.id, 'pending')) throw Error('无法保存待核验记录。')
+          let release
+          const posted = new Promise(resolve => { release = resolve })
+          const response = page.submit(found.ticket, snapshot.autoConfirm !== false, true, release).catch(() => 'pending')
+          issued.push(response.then(first => ({ entry, found, page, first })))
+          await Promise.race([posted, response])
         }
-        if (status === 'full') {
-          if (!journal(marks, c.id, 'full')) { log('无法保存满员记录，已停止。'); return handled }
-          handled++
-          log(`${label}：学校页面提示已满员。`)
-          const next = queue[rank + 1]
-          if (next) {
-            log(`立即改试备选：${next.title} ${next.code || ''} ${next.section || ''}`.replace(/\s+/g, ' '))
-            await wait(150)
-            continue
-          }
-          log('这一组没有更多备选，下一组。')
-          break
-        }
-        if (status === 'pending' || status === 'missing' || status === 'changed') {
-          log(`${label}：结果未知（${status}），已标记待核验，不会重发。`)
-          break
-        }
-        handled++
-        log(`${label}：${status}`)
-        break
-      }
-      await wait(150)
+      }))
+      results.push(...await Promise.all(issued))
     }
-    return handled
+    return results
   }
 
   // A page a group can run on: the controller plus the one thing that differs between the main
@@ -312,101 +299,45 @@ function createAutopilot({ portal, selection, vault, send, onMark, onMarkValue, 
     return { ...worker.selection, reload: async () => worker.open().catch(() => false) }
   }
 
-  // The parallel route: one group per page, the pages working at the same time. Each page keeps
-  // its own controller, so a click on one never invalidates a prepared action on another.
-  async function parallel(snapshot, marks, entries, pages, preparedPages) {
-    const ready = [onMain()]
-    if (preparedPages) ready.push(...preparedPages)
-    else {
-      const spare = portal.spares(pages - 1)
-      const opened = await Promise.all(spare.map(w => w.open().catch(() => false)))
-      spare.forEach((w, i) => { if (opened[i]) ready.push(onSpare(w)) })
-    }
-    log('额外就绪 ' + (ready.length - 1) + ' 个选课页并行处理。')
-    const lanes = Math.min(ready.length, entries.length)
-    const buckets = Array.from({ length: lanes }, () => [])
-    entries.forEach((entry, i) => buckets[i % lanes].push({ entry, i }))
-    const counts = await Promise.all(buckets.map((bucket, lane) =>
-      runGroups(snapshot, marks, bucket.map(b => b.entry), ready[lane], 0).catch(() => 0)))
-    onMark()
-    const handled = counts.reduce((a, b) => a + b, 0)
-    log(handled ? `本轮处理了 ${handled} 门课。请打开 MIS 已选清单逐门核对。`
-      : '本轮没有完成任何点击。请打开 MIS 已选清单核对。')
-    return handled ? '已完成' : '未处理'
-  }
-
-  // Reload the elective list between attempts of a reload route. The page, not the harness,
-  // decides whether the class is still on it.
-  async function reenter(snapshot, page = selection) {
-    portal.navigate(ELECTIVE)
-    const arrived = await awaitPage(listed, 60)
-    if (snapshot && config !== snapshot) return false
-    if (!arrived) log('重新加载选课页失败，可以手动刷新后继续。')
-    return arrived
-  }
-
-  // A subsequent round requires an explicit full response for the same class.
-  async function race(course, found, label, plan, page, snapshot) {
+  // The first request has already settled alongside the other classes of this rank.
+  // Only unanimous "full" permits a retry or promotion to the next rank.
+  async function race(course, found, plan, page, snapshot, first) {
     const rounds = plan?.rounds ?? 1
-    const lanes = plan?.lanes ?? 1
-    // One switch decides this for the whole run: a race is still the same unattended sign-up, so
-    // it confirms dialogs exactly when the run itself does, never on a second setting of its own.
     const confirm = snapshot.autoConfirm !== false
-    const replay = plan?.mode === 'replay'
     const who = course.code ? `${course.code} ${course.section}`.trim() : course.title
-    let status = 'pending'
+    let answers = [first]
     for (let round = 1; round <= rounds; round++) {
       if (config !== snapshot) return 'pending'
       const tag = rounds > 1 ? `第 ${round}/${rounds} 轮` : '提交'
-      // The first attempt prefers the row's select.do form; reload mode keeps
-      // subsequent attempts on the newly rendered page control.
-      const shared = round === 1 || !replay
-      const width = shared ? 1 : lanes
-      const batch = []
-      for (let lane = 1; lane <= width; lane++) {
-        const one = shared
-          ? () => page.submit(found.ticket, confirm, round === 1)
-          : () => page.replay(found.ticket, confirm)
-        batch.push(one().then(s => s, () => 'pending'))
-      }
-      const answers = await Promise.all(batch)
-      // All replies must agree that the class is full before retrying.
-      const hit = (text) => answers.includes(text)
-      const answer = answers.find(s => !['pending', 'changed'].includes(s))
-      if (hit('chosen') || hit('confirmed') || hit('clicked') || hit('done')) {
-        log(`${tag}：${who} 已受理${answers.length > 1 ? `（${answers.length} 条请求）` : ''}，以 MIS 已选清单为准。`)
+      if (answers.some(s => ['chosen', 'confirmed', 'clicked', 'done'].includes(s))) {
+        log(`${tag}：${who} 已提交，请核对 MIS 已选清单。`)
         return 'chosen'
       }
-      if (answers.every(s => s === 'full')) {
-        log(`${tag}：${who} 学校页面提示已满员（第 ${round}/${rounds} 次）。`)
-        status = 'full'
-        if (round >= rounds) return 'full'
-        if (replay) {
-          // The class is still there and the page still answers: fire again straight at the
-          // service, no reload, no second click target.
-          await wait(plan?.gap === true ? 400 : 120)
-          continue
+      if (!answers.every(s => s === 'full')) {
+        log(`${tag}：${who} 结果未知，已标记待核验，跳过该组备选。`)
+        return 'pending'
+      }
+      log(`${tag}：${who} 学校页面提示已满员（第 ${round}/${rounds} 次）。`)
+      if (round === rounds) return 'full'
+      if (plan.mode === 'replay') {
+        await wait(120)
+        if (config !== snapshot) return 'pending'
+        answers = await Promise.all(Array.from({ length: plan.lanes },
+          () => page.replay(found.ticket, confirm).catch(() => 'pending')))
+      } else {
+        if (!await page.reload() || config !== snapshot) return 'pending'
+        page.release?.(course)
+        const again = await page.inspect({ code:course.code, section:course.section, title:course.title, misId:course.misId })
+        if (config !== snapshot) return 'pending'
+        if (again.status !== 'ready') {
+          log(`${tag}：${who} 刷新后无法重新定位，跳过该组备选。`)
+          return 'pending'
         }
-        if (!(await (typeof page.reload === 'function' ? page.reload() : reenter(config, page)))) return 'full'
-        const again = await page.inspect({ code: course.code, section: course.section, title: course.title, misId: course.misId })
-        if (again.status !== 'ready') { log(`${tag}：${who} 重新加载后已找不到该班次，记为满员。`); return 'full' }
-        found = again
-        await wait(config?.slow === true ? 800 : 250)
-        continue
+        await wait(snapshot.slow === true ? 800 : 250)
+        if (config !== snapshot) return 'pending'
+        answers = [await page.submit(again.ticket, confirm, false).catch(() => 'pending')]
       }
-      if (hit('manual')) {
-        log(`${tag}：${who} 弹窗不是本班次的确认框，已交还给你。`)
-        return 'manual'
-      }
-      if (answer && ['missing', 'ambiguous', 'blocked', 'invalid', 'category'].includes(answer)) {
-        log(`${tag}：${who} 本页没有可点击的匹配行（${answer}），交给人工处理。`)
-        return answer
-      }
-      status = answer ?? 'pending'
-      log(tag + '：' + who + ' 结果未知，已标记待核验，不会重发。')
-      return status
     }
-    return status
   }
 
   async function fire(snapshot, pages) {

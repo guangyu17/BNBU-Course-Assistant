@@ -235,6 +235,9 @@ public final class MainActivity extends Activity {
     void resolve(int id, String json) {
         javascript("window.__androidResolve(" + id + ",true," + JSONObject.quote(json) + ")");
     }
+    void posted(String ticket) {
+        javascript("window.dispatchEvent(new CustomEvent('android-posted',{detail:" + JSONObject.quote(ticket) + "}))");
+    }
     private void reject(int id, String message) {
         javascript("window.__androidResolve(" + id + ",false," + JSONObject.quote(JSONObject.quote(message)) + ")");
     }

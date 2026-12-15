@@ -21,7 +21,12 @@ form{display:flex;flex-wrap:wrap;gap:4px}
     <tr><th>Course Code</th><th>Course Title</th><th>Section</th><th>操作</th><th>Time</th></tr>
     <tr><td>TEST01</td><td>测试课程甲</td><td>001</td><td><input type="hidden" id="qa01_type" value="A+B"><button>选课</button></td><td>Mon 10:00-10:50</td></tr>
     <tr><td>TEST01</td><td>测试课程甲</td><td>002</td><td><input type="hidden" id="qa02_type" value="A+B"><button>选课</button></td><td>Wed 10:00-10:50</td></tr>
-    <tr><td>TEST02</td><td>测试课程乙</td><td>003</td><td><button>选课</button></td><td>Fri 15:00-17:50</td></tr>
+    <tr><td>TEST02</td><td>测试课程乙</td><td>003</td><td><form action="/mis/student/es/select.do" method="post">
+      <input type="hidden" name="id" value="qa03"><input type="hidden" name="electiveTypeId" value="B"><button>选课</button>
+    </form></td><td>Fri 15:00-17:50</td></tr>
+    <tr><td>TEST03</td><td>测试课程丙</td><td>004</td><td><input type="hidden" id="qa04_type" value="C"><button>选课</button></td><td>Mon 11:00-11:50</td></tr>
+    <tr><td>TEST04</td><td>测试课程丁</td><td>005</td><td><input type="hidden" id="qa05_type" value="D"><button>选课</button></td><td>Tue 12:00-12:50</td></tr>
+    <tr><td>TEST05</td><td>测试课程戊</td><td>006</td><td><input type="hidden" id="qa06_type" value="E"><button>选课</button></td><td>Wed 13:00-13:50</td></tr>
   </table>
   <div role="status" id="answer"></div>
   <a href="https://outside.invalid/">校外链接</a>
@@ -34,17 +39,41 @@ const list = document.querySelector('#list')
 const answer = document.querySelector('#answer')
 document.querySelector('#name').textContent = '离线测试 · ' + location.host
 window.clicks = []
-// Only an exact, ordered pair of direct requests can update this offline timetable.
+// No primary receives a reply until all five have started. A2 must also wait
+// for B1's timetable check and retry.
 const requests = []
+let releaseAll, full = false
+const primariesStarted = new Promise(resolve=>{ releaseAll=resolve })
 window.fetch = async (url, options) => {
   if (url !== location.origin + '/mis/student/es/select.do' || options.method !== 'POST' ||
       location.pathname !== '/mis/student/es/elective.do') throw Error('unexpected request')
   requests.push(options.body)
-  if (requests.join('|') === 'id=qa01&electiveTypeId=A%2BB') return new Response('名额已满')
-  if (requests.join('|') === 'id=qa01&electiveTypeId=A%2BB|id=qa02&electiveTypeId=A%2BB') {
+  const order = requests.join('|')
+  const second = 'id=qa03&electiveTypeId=B'
+  const backup = 'id=qa02&electiveTypeId=A%2BB'
+  const primaries = ['id=qa01&electiveTypeId=A%2BB',second,'id=qa04&electiveTypeId=C',
+    'id=qa05&electiveTypeId=D','id=qa06&electiveTypeId=E']
+  const index = requests.length-1
+  if (options.body === primaries[index]) {
+    if (requests.length === primaries.length) releaseAll()
+    await Promise.race([primariesStarted,new Promise(resolve=>setTimeout(resolve,3000))])
+    if (requests.length !== primaries.length) return new Response('no overlap')
+    if (index===0) { full=true; return new Response('名额已满') }
+    if (index===1) {
+      document.cookie = 'missed=yes; Path=/; Secure'
+      throw Error('offline: missing receipt')
+    }
+    return new Response('unknown')
+  }
+  if (full && order === [...primaries,second].join('|') && document.cookie.includes('verified=yes')) {
+    document.cookie = 'retried=yes; Path=/; Secure'
+    return new Response('')
+  }
+  if (full && order === [...primaries,second,backup].join('|') && document.cookie.includes('retried=yes')) {
     document.cookie = 'taken=yes; Path=/; Secure'
     return new Response('选课成功')
   }
+  document.cookie = 'retried=bad; Path=/; Secure'
   throw Error('unexpected form')
 }
 function show(){
@@ -61,6 +90,7 @@ form.onsubmit = event => {
 if ((location.pathname.endsWith('/elective.do') || location.pathname.endsWith('/index.do')) &&
     document.cookie.includes('demo=yes') && !window.__AndroidHost && !window.desktop) show()
 if (location.pathname.endsWith('/timetable.do') && document.cookie.includes('demo=yes') && !window.__AndroidHost) {
+  if (document.cookie.includes('missed=yes')) document.cookie = 'verified=yes; Path=/; Secure'
   form.remove()
   list.hidden = false
   list.innerHTML = '<table><tr><th>时间</th><th>周一</th><th>周二</th><th>周三</th></tr>' +
@@ -70,7 +100,8 @@ if (location.pathname.endsWith('/timetable.do') && document.cookie.includes('dem
   if (document.cookie.includes('taken=yes')) list.innerHTML += '<table><tr><th colspan="5">Sections</th></tr>' +
     '<tr><th>Course Code</th><th>Name</th><th>Teachers</th><th>Time</th><th>Room</th></tr>' +
     '<tr><td>MATH1013</td><td>数学基础 (1002)</td><td>Teacher A</td><td>Mon 09:00-10:50</td><td>T3-110</td></tr>' +
-    '<tr><td>TEST01</td><td>测试课程甲 (002)</td><td>Teacher B</td><td>Wed 10:00-10:50</td><td>T5-203</td></tr></table>'
+    '<tr><td>TEST01</td><td>测试课程甲 (002)</td><td>' + (document.cookie.includes('retried=yes') ? 'Teacher B' : 'Before retry') +
+    '</td><td>Wed 10:00-10:50</td><td>T5-203</td></tr></table>'
 }
 document.querySelectorAll('td button').forEach((btn,i) => btn.onclick = () => {
   const cells = btn.closest('tr').cells

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowRight, ArrowUp, Bell, BookOpen, CalendarDays, Check, ChevronRight, Download, FileUp,
-  Plus, ListChecks, Pencil, RotateCcw, Trash2, X, Split, TriangleAlert, Timer } from 'lucide-react'
+  Plus, ListChecks, Pencil, RotateCcw, Scale, Trash2, X, Split, TriangleAlert, Timer } from 'lucide-react'
+import license from '../LICENSE?raw'
 import { beijing, blankCourse, blankSlot, conflicts, countdown, emptySpace, expand, identity, move, overlaps,
   scheduleText, slotText, weekdays, without, type Course, type Reminder, type Space, type Workspace } from './model.ts'
 import { download, parseCourses, planCsv, type Parsed } from './import.ts'
@@ -107,6 +108,7 @@ type Props = { space: Space; save: (s: Space)=>boolean; example: boolean; switch
 export function Plan({ space, save, example, switchMode, preview, portal, marks, clearMarks, reminder, setReminder, now, automation }: Props) {
   const [editor, edit] = useState<Course>()
   const [importing, showImport] = useState(false)
+  const [termsOpen, showTerms] = useState(false)
   const { courses, plan } = space
   const groups = expand(space)
   // Check clashes across the effective candidate of each group (an accepted/pending class, or the
@@ -149,6 +151,10 @@ export function Plan({ space, save, example, switchMode, preview, portal, marks,
       <div className="row"><button onClick={switchMode}><Split/>{example ? '回到我的方案' : '体验示例'}</button>
         {!empty && <><button onClick={preview}><CalendarDays/>预览选后课表</button><button onClick={()=>showImport(true)}><FileUp/>批量导入</button><button className="primary" onClick={()=>edit(blankCourse())}><Plus/>添加课程</button></>}</div>
     </div>
+    <button className="terms-link" aria-label="使用条款与免责声明" aria-haspopup="dialog" onClick={()=>showTerms(true)}>
+      <span><Scale/>仅限非商业使用，严禁获利</span>
+      <span>使用条款与免责声明<ChevronRight/></span>
+    </button>
     <div className="columns">
       <div className="stack">
         <section className="panel plan">
@@ -226,5 +232,13 @@ export function Plan({ space, save, example, switchMode, preview, portal, marks,
       if (saved) edit(undefined)
     }}/>}
     {importing && <Importer close={()=>showImport(false)} save={submit}/>}
+    {termsOpen && <Modal title="使用条款与免责声明" close={()=>showTerms(false)}>
+      <article className="terms-text" tabIndex={0}>
+        {license.trim().split(/\r?\n\r?\n/).map(section=>{
+          const [title,...lines] = section.split(/\r?\n/)
+          return <section key={title}><h3>{title}</h3>{lines.map(line=><p key={line}>{line}</p>)}</section>
+        })}
+      </article>
+    </Modal>}
   </main>
 }

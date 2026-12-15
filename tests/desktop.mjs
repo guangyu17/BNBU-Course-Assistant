@@ -35,6 +35,14 @@ try {
   const book = () => page.evaluate(()=>JSON.parse(localStorage.getItem('bnbu.selection.book.v1')))
   await text('我的选课方案')
   await snapshot('01-plan')
+  await click('使用条款与免责声明')
+  const terms = page.getByRole('dialog',{name:'使用条款与免责声明'})
+  await terms.getByText('仅限非商业使用，严禁利用本软件直接或间接获利。',{exact:true}).waitFor()
+  await terms.getByText('五、免责声明与责任限制',{exact:true}).waitFor()
+  await snapshot('01-terms')
+  await terms.getByRole('button',{name:'关闭'}).click()
+  await terms.waitFor({state:'hidden'})
+  console.log('PASS: offline non-commercial terms, disclaimer and close')
   await click('体验示例')
   await text('数据结构与算法')
   await snapshot('02-sample')
@@ -106,8 +114,17 @@ try {
         return new Response(globalThis.directFixture,{headers:{'Content-Type':'text/html; charset=UTF-8'}})
       }
       if (url.pathname==='/mis/student/es/select.do') {
-        globalThis.directPosts.push([Date.now(),req.method,await req.text()])
-        return new Response(globalThis.directPosts.length===1?'选课成功':'unknown')
+        const body = await req.text()
+        globalThis.directPosts.push([Date.now(),req.method,body])
+        const id = new URLSearchParams(body).get('id')
+        globalThis.directEvents.push('start '+id)
+        if (id==='081') await Promise.race([globalThis.secondStarted,new Promise(r=>setTimeout(r,2000))])
+        if (id==='082') {
+          globalThis.releaseFirst()
+          await new Promise(r=>setTimeout(r,150))
+        }
+        globalThis.directEvents.push('end '+id)
+        return new Response(id==='081'?'名额已满':id==='082'?'unknown':'选课成功')
       }
       if (url.pathname==='/mis/student/tts/timetable.do') {
         globalThis.scheduleReads.push(req.method)
@@ -328,11 +345,9 @@ try {
   }
   const autoLog = lines.join(' | ')
   console.log('AUTOLOG:' + autoLog)
-  // The plan imported from the legacy CSV has no visible course code that matches this fixture,
-  // so the run must report each entry as unmatched and stop — never click on a guess.
-  assert.equal(lines.filter(l=>String(l).includes('本页没有可点击的匹配行')).length,3,
-    'each unmatched class is reported once')
-  assert.equal(lines.some(l=>String(l).includes('开始按方案顺序处理 3 门课')),true,'the run starts in plan order')
+  assert.equal(lines.filter(l=>String(l).includes('无法定位（held）')).length,3,
+    'each previously submitted class is held once')
+  assert.equal(lines.some(l=>String(l).startsWith('首选：3 门')),true,'the run starts with all three primaries')
   assert.equal(lines.some(l=>String(l).startsWith('本轮')||String(l).includes('本轮处理了')||String(l).includes('本轮没有完成')),true,
     'the run reports its closing tally')
   // Nothing was submitted for these entries: no click request ever reached the fixture.
@@ -421,6 +436,8 @@ try {
   await app.evaluate(()=>{
     globalThis.listLoads=0
     globalThis.directPosts=[]
+    globalThis.directEvents=[]
+    globalThis.secondStarted=new Promise(resolve=>{globalThis.releaseFirst=resolve})
     globalThis.directFixture=`<!doctype html><meta charset="utf-8"><table>
       <tr><th>Course Code</th><th>Course Name</th><th>Section</th><th>Action</th></tr>
       <tr><td>DEMO01</td><td>First</td><td>001</td><td><input type=hidden id="081_type" value="A+B"><button onclick="hits++">Select</button></td></tr>
@@ -428,6 +445,7 @@ try {
       <input type=hidden name=id value="082"><input type=hidden name=electiveTypeId value="C">
       <input type=hidden name=semester value="fall"><button type=submit onclick="hits++;return false">Select</button></form></td></tr>
       <tr><td>DEMO03</td><td>Third</td><td>003</td><td><button onclick="hits++">Select</button></td></tr>
+      <tr><td>DEMO01</td><td>First</td><td>004</td><td><input type=hidden id="084_type" value="D"><button onclick="hits++">Select</button></td></tr>
       </table><script>window.hits=0</script>`
   })
   await click('我的方案')
@@ -436,21 +454,31 @@ try {
     window.events=[]
     window.desktop.auto.observe(e=>window.events.push(e))
     const courses = [1,2,3].map(n=>({id:'demo-test-'+n,code:'DEMO0'+n,section:'00'+n,title:'Test',misId:''}))
-    await window.desktop.auto.arm({at,login:true,autoConfirm:false,race:{enabled:true,rounds:3,lanes:1},
-      space:{courses,plan:courses.map(c=>[c.id])},marks:{}})
+    const plan = courses.map(c=>[c.id])
+    courses.push({...courses[0],id:'demo-backup',section:'004'})
+    plan[0].push('demo-backup')
+    await window.desktop.auto.arm({at,login:true,autoConfirm:false,pages:2,race:{enabled:false},
+      space:{courses,plan},marks:{}})
   },at)
   await page.waitForFunction(()=>window.events.some(e=>e.line?.includes('选课页准备完成')))
   assert.ok(Date.now()<at)
-  assert.deepEqual(await app.evaluate(()=>[globalThis.directPosts.length,globalThis.listLoads,globalThis.loginPosts.length]),[0,1,9])
+  assert.deepEqual(await app.evaluate(()=>[globalThis.directPosts.length,globalThis.loginPosts.length]),[0,9])
   await page.waitForFunction(()=>window.events.some(e=>e.phase==='idle'),null,{timeout:12000})
   const direct = await app.evaluate(()=>globalThis.directPosts)
-  assert.deepEqual(direct.map(([,method,body])=>[method,body]),[
+  assert.deepEqual(direct.map(([,method,body])=>[method,body]).sort(),[
     ['POST','id=081&electiveTypeId=A%2BB'],['POST','id=082&electiveTypeId=C&semester=fall'],
+    ['POST','id=084&electiveTypeId=D'],
   ])
+  const order = await app.evaluate(()=>globalThis.directEvents)
+  assert.deepEqual(order.slice(0,2).sort(),['start 081','start 082'])
+  assert.deepEqual(order.slice(2),['end 081','end 082','start 084','end 084'])
+  assert.ok(await page.evaluate(()=>window.events.some(e=>e.line?.includes('2 个页面并行处理'))))
   assert.ok(direct.every(([t])=>t>=at),'no early submission')
-  assert.equal(await site('window.hits'),1,'only the class without form data falls back to a page click')
-  assert.deepEqual(await app.evaluate(()=>[globalThis.listLoads,globalThis.loginPosts.length]),[1,9])
-  console.log('PASS: timed MIS preparation from plan, first-round select.do, unknown result held, missing fields fall back once')
+  const hits = await app.evaluate(({webContents})=>Promise.all(webContents.getAllWebContents()
+    .filter(w=>w.getURL().endsWith('/elective.do')).map(w=>w.executeJavaScript('window.hits'))))
+  assert.deepEqual(hits.sort(),[0,1],'only the class without form data falls back to a page click')
+  assert.deepEqual(await app.evaluate(()=>[globalThis.listLoads,globalThis.loginPosts.length]),[2,9])
+  console.log('PASS: timed preparation, overlapping select.do primaries, backup waits for all replies, unknown held, button fallback once')
   assert.deepEqual(errors,[])
 } catch(e) {
   const page = await app.firstWindow()
