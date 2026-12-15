@@ -30,15 +30,15 @@
 
 ## 下载与安装
 
-**当前正式版：[v0.1.2](https://github.com/guangyu17/BNBU_Course_Helper/releases/tag/v0.1.2)。** 下载前请阅读[非商业使用许可、使用条款与免责声明](./LICENSE)。选择与你的设备对应的安装包，下载后可用下方的 SHA-256 文件核对完整性。
+**当前正式版：[v0.1.3](https://github.com/guangyu17/BNBU_Course_Helper/releases/tag/v0.1.3)。** 下载前请阅读[非商业使用许可、使用条款与免责声明](./LICENSE)。选择与你的设备对应的安装包，下载后可用下方的 SHA-256 文件核对完整性。
 
 | 平台 | 正式版下载 | 使用方式 |
 | --- | --- | --- |
-| Windows x64 | [下载 ZIP](https://github.com/guangyu17/BNBU_Course_Helper/releases/download/v0.1.2/BNBU_Course_Helper-0.1.2-Win64.zip) | 完整解压后运行 `BNBU_Course_Helper.exe`，保留同目录的文件。 |
-| macOS 13+ · Apple 芯片 | [下载 ZIP](https://github.com/guangyu17/BNBU_Course_Helper/releases/download/v0.1.2/BNBU_Course_Helper-0.1.2-Mac-arm64.zip) | 解压后打开 `00-安装指南.html`，将应用拖入「应用程序」。本版未使用 Apple 开发者 ID 签名或公证。 |
-| Android 8.0+ | [下载 APK](https://github.com/guangyu17/BNBU_Course_Helper/releases/download/v0.1.2/BNBU_Course_Helper-0.1.2-Android.apk) | 在手机上打开 APK 安装，需要 Android System WebView 105 或更新版本。 |
+| Windows x64 | [下载 ZIP](https://github.com/guangyu17/BNBU_Course_Helper/releases/download/v0.1.3/BNBU_Course_Helper-0.1.3-Win64.zip) | 完整解压后运行 `BNBU_Course_Helper.exe`，保留同目录的文件。 |
+| macOS 13+ · Apple 芯片 | [下载 ZIP](https://github.com/guangyu17/BNBU_Course_Helper/releases/download/v0.1.3/BNBU_Course_Helper-0.1.3-Mac-arm64.zip) | 解压后打开 `00-安装指南.html`，将应用拖入「应用程序」。本版未使用 Apple 开发者 ID 签名或公证。 |
+| Android 8.0+ | [下载 APK](https://github.com/guangyu17/BNBU_Course_Helper/releases/download/v0.1.3/BNBU_Course_Helper-0.1.3-Android.apk) | 在手机上打开 APK 安装，需要 Android System WebView 105 或更新版本。 |
 
-[正式版更新说明](https://github.com/guangyu17/BNBU_Course_Helper/releases/tag/v0.1.2) · [SHA-256 校验文件](https://github.com/guangyu17/BNBU_Course_Helper/releases/download/v0.1.2/SHA256SUMS.txt)
+[正式版更新说明](https://github.com/guangyu17/BNBU_Course_Helper/releases/tag/v0.1.3) · [SHA-256 校验文件](https://github.com/guangyu17/BNBU_Course_Helper/releases/download/v0.1.3/SHA256SUMS.txt)
 
 ## 快速上手
 
@@ -75,7 +75,7 @@ v0.1.1 将原来的「模拟提交」替换为「课表与记录」（安卓端�
 
 **三端在开选前 1 分钟检查登录并准备选课页。** 距开选不足 1 分钟时启用，会立即开始准备。有效会话直接复用，启用自动登录后，未登录时使用已保存账号。准备阶段不会提交选课。到点核对班次后，首轮优先通过 MIS 的 `select.do` 提交，缺少直发字段时改用页面上的选课按钮。手动选课仍需确认。
 
-**v0.1.3 源码版**会预读已展开的班次，开选前 3 秒复查当前页面。到点复用已读取的列表，先发出同批中能直接提交的申请，再处理需要点击的班次。课程列表重绘后自动重新读取，准备阶段不发送试单。上方正式版下载仍为 v0.1.2。
+**v0.1.3 会预读已展开的班次，开选前 3 秒复查当前页面。** 到点复用已读取的列表，同批能直接提交的课程无需互等回执，随后再处理需要点击的班次。课程列表变化后自动重新读取，准备阶段不发送申请。
 
 - **提交顺序**：先提交各门课的首选，直发每批最多 6 门并行。所有首选处理完后，明确满员的课程一起进入第一备选，再按相同规则处理第二备选。例：A、B、C 三门首选中，A 先报满员，B 还在等回执，A 的备选会等 B、C 处理完再提交。
 - **Windows / macOS**：在「抢课自动化」设置北京时间和满员处理方式，确认方案后点击「武装自动化」。准备时自动切换到「学校 MIS」，请保持窗口可见，按需展开课程类别。单页支持多门直发；增加页面数可同时定位多个班次。具体时间以[当期教务通知](https://ar.bnbu.edu.cn/current_students/course_registration/Course_Selection.htm)为准。
