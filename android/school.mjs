@@ -2,28 +2,7 @@
 // unambiguous message that includes BOTH identifiers of this click.
 export function inSchoolPage(reader, interpret, op, args) {
   if (location.origin !== 'https://mis.bnbu.edu.cn') return {status:'inactive'}
-  if (op === 'read') {
-    const list = reader(op, args)
-    if (list.status !== 'list') return list
-    // Inspect the existing document only. No clicks, ticket creation or network probe.
-    const docs = [document]
-    const ids = new Set(list.rows.map(row=>row.misId).filter(Boolean))
-    const hints = {forms:0, fields:0}
-    for (const doc of docs) {
-      for (const frame of doc.querySelectorAll('iframe,frame')) {
-        if (frame.contentDocument?.location.origin === location.origin) docs.push(frame.contentDocument)
-      }
-      for (const form of doc.forms) {
-        if (form.action === location.origin + '/mis/student/es/select.do' && form.method === 'post' &&
-            form.closest('tr')?.getClientRects().length) hints.forms++
-      }
-      for (const input of doc.querySelectorAll('input[type=hidden][id$="_type"]')) {
-        if (ids.has(input.id.slice(0,-5)) && input.value && !input.disabled &&
-            input.closest('tr')?.getClientRects().length) hints.fields++
-      }
-    }
-    return {...list,hints}
-  }
+  if (op === 'read') return reader(op, args)
   const selection = globalThis.__bnbuSelection
   // The DOM has one highlight. Each submitted form has its own response, even
   // after the next class has taken over that highlight.

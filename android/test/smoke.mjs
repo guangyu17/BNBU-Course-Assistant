@@ -132,6 +132,8 @@ async function exercisePlan() {
   await click('进入 MIS 待选')
   await until('未进入倒计时',()=>document.querySelector('.auto-banner'))
   await until('未提前准备选课页',()=>document.querySelector('.banner')?.textContent.includes('已进入选课页'),5500)
+  await until('未自动预读展开后的课程',()=>document.querySelector('.banner')?.textContent.includes('已预读 6 个班次'),8000)
+  check(!Object.keys(workspace().marks).length,'自动预读延迟展开的班次，开选前未提交')
   await click('检查表单')
   await until('未读到开选前的两种表单结构',()=>document.querySelector('.banner')?.textContent.includes('1 个 select.do 表单，5 个行内选课标识'))
   check(!Object.keys(workspace().marks).length,'选课页已就绪，尚未提交')

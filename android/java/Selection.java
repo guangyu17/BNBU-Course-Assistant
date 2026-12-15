@@ -106,6 +106,7 @@ final class Selection {
                 ready.put("status", "ready");
                 ready.put("info", info);
                 ready.put("native", result.optBoolean("native"));
+                ready.put("canPost", result.optBoolean("canPost"));
                 app.resolve(id, new JSONObject(ready).toString());
             } else if ("list".equals(status) && course == null && result.optJSONArray("rows") != null
                     && result.optJSONArray("rows").length() <= 500) {

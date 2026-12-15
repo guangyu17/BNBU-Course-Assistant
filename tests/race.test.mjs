@@ -5,7 +5,7 @@ import { createAutopilot, schedule } from '../desktop/autopilot.cjs'
 // Minimal fake selection. Every class resolves to a ready ticket, so the run always reaches the
 // submission path. `answer` decides what the page's own click reports, `lane` what a replay
 // reports, and `when` lets a test change the page between reloads.
-function harness({ answer = () => 'full', lane = () => 'full', marks = {}, when = { loads: 0 }, spare = 0 } = {}) {
+function harness({ answer = () => 'full', lane = () => 'full', marks = {}, when = { loads: 0 }, spare = 0, button = '', mainOnly = '' } = {}) {
   const clicks = []
   const replays = []
   const logs = []
@@ -18,11 +18,12 @@ function harness({ answer = () => 'full', lane = () => 'full', marks = {}, when 
     async inspect(value) {
       if (value === null) { when.loads++; return { status: 'list', rows: [] } }
       when.reads = (when.reads ?? 0) + 1
-      return { status: 'ready', ticket: 't-' + value.code + value.section }
+      if (mainOnly && name !== 'main' && mainOnly === value.code) return {status:'missing'}
+      return { status: 'ready', ticket: 't-' + value.code + value.section, canPost: button !== value.code }
     },
     async submit(ticket, autoConfirm, direct, posted) {
       clicks.push([ticket, autoConfirm, name])
-      if (direct) posted?.()
+      if (direct && (!button || !ticket.startsWith('t-' + button))) posted?.()
       return answer(ticket)
     },
     async replay(ticket, autoConfirm) {
@@ -54,6 +55,31 @@ function harness({ answer = () => 'full', lane = () => 'full', marks = {}, when 
 const course = (id, code, section) => ({ id, code, section, title: code + ' ' + section, misId: '' })
 const tick = ms => new Promise(r => setTimeout(r, ms))
 const until = async (check, tries = 400) => { for (let i = 0; i < tries; i++) { if (check()) return true; await tick(25) } return false }
+
+test('wave: a category opened only on the main page is located there before submission', async () => {
+  const {pilot,clicks,when} = harness({spare:1,mainOnly:'B',answer:()=> 'chosen'})
+  const plan = [['A1'],['B1','B2']]
+  const space = {plan,courses:plan.flat().map(id=>course(id,id[0],id[1]))}
+  await pilot.arm({at:5_000_000_000-1,space,pages:2})
+  assert.ok(await until(()=>!pilot.running,40))
+  assert.equal(when.reads,3)
+  assert.deepEqual(clicks.map(([t,,page])=>[t,page]),[['t-A1','main'],['t-B1','main']])
+})
+
+test('wave: direct forms start before a leading page dialog, even on one page', async () => {
+  const slow = Promise.withResolvers()
+  const {pilot,clicks} = harness({button:'A',answer:t=>t==='t-B1'?slow.promise:'chosen'})
+  const plan = [['A1'],['B1'],['C1']]
+  const space = {plan,courses:plan.flat().map(id=>course(id,id[0],id[1]))}
+  await pilot.arm({at:5_000_000_000-1,space})
+  try {
+    assert.ok(await until(()=>clicks.length===3,40))
+    assert.deepEqual(clicks.map(([t])=>t),['t-B1','t-C1','t-A1'])
+  } finally {
+    slow.resolve('chosen')
+    pilot.stop()
+  }
+})
 
 for (const pages of [1,2,4]) test('wave: five direct primaries overlap on '+pages+' page(s); backups wait for the slowest reply', async () => {
   const first = Promise.withResolvers()

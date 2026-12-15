@@ -103,11 +103,11 @@ function App() {
   function courses() { window.__AndroidHost.send('mis:classes','null') }
   async function checkForms() {
     const result = await desktop.inspect(null)
-    if (!run || active.current !== run) return
-    if (result.status !== 'list') { note('未读到课程列表，请展开课程类别。'); return }
-    const {forms,fields} = (result as typeof result & {hints:{forms:number; fields:number}}).hints
-    note('当前可见 ' + result.rows.length + ' 个班次，' + forms + ' 个 select.do 表单，' +
-      fields + ' 个行内选课标识。仅检查网页，开选时再核对目标班次。')
+    if (!run || active.current !== run || coursePage.current !== run || run.at <= Date.now() + (clock ?? 0)) return
+    if (result.status !== 'list') { note('已进入选课页，请展开课程类别。'); return }
+    const {forms,fields} = result.hints
+    note('已进入选课页，已预读 ' + result.rows.length + ' 个班次，' + forms + ' 个 select.do 表单，' +
+      fields + ' 个行内选课标识。到点再提交。')
   }
   useEffect(() => {
     void records.syncOnStart()
@@ -167,6 +167,7 @@ function App() {
     return () => window.removeEventListener('android-pause', pause)
   }, [])
   useEffect(() => {
+    const loaded = coursePage.current
     coursePage.current = undefined
     if (run && progress && active.current === run && (!ready || !portal.electivePage)) {
       stop('选课页已变化，已停止后续提交。请核对已操作的班次。')
@@ -187,9 +188,22 @@ function App() {
     } else {
       opened.current = run
       coursePage.current = run
-      note('已进入选课页，请展开所需课程类别，等待开选。')
+      if (loaded !== run) {
+        note('已进入选课页，请展开所需课程类别，等待开选。')
+        if (run.at > Date.now() + (clock ?? 0)) void checkForms()
+      }
     }
   }, [portal,run,preparing,progress])
+  useEffect(() => {
+    if (!run || preparing !== run || progress || !ready || !portal.electivePage) return
+    // Pick up categories opened since the first read without reloading MIS.
+    const delay = run.at - Date.now() - (clock ?? 0) - 3000
+    if (delay <= 0) return
+    const timer = window.setTimeout(() => {
+      if (coursePage.current === run && active.current === run && Date.now() + (clock ?? 0) < run.at) void checkForms()
+    },delay)
+    return () => window.clearTimeout(timer)
+  }, [run, preparing, !!progress, ready, portal?.electivePage, clock])
   useEffect(() => {
     window.androidBack = () => {
       const dialog = document.querySelector<HTMLDialogElement>('dialog[open]')

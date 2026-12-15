@@ -21,7 +21,8 @@ export async function processPlan(run: Run, snapshot: Workspace, active: () => b
 
   async function dispatch(waiting: Job[]) {
     const pending: Promise<void>[] = []
-    for (const {course,retryOf} of waiting) {
+    const buttons: Job[] = []
+    for (const pass of [waiting,buttons]) for (const {course,retryOf} of pass) {
       if (pending.length === BATCH_SIZE) {
         await Promise.all(pending)
         pending.length = 0
@@ -36,6 +37,10 @@ export async function processPlan(run: Run, snapshot: Workspace, active: () => b
       if (result.status !== 'ready') {
         if (result.status === 'inactive' || result.status === 'category') stopReason = '选课页未就绪，请检查登录和课程类别。'
         else skipped++
+        continue
+      }
+      if (!retryOf && pass === waiting && !result.canPost) {
+        buttons.push({course})
         continue
       }
       if (!retryOf) {

@@ -4,6 +4,7 @@ const { describe: describeClock } = require('./clock.cjs')
 // Prepare the signed-in course page ahead of the deadline. Only the timed
 // execution path can submit; manual submissions stay with the page control.
 const PREPARE = 60_000
+const RECHECK = 3_000
 const BATCH_SIZE = 6
 const base = 'https://mis.bnbu.edu.cn'
 const ELECTIVE = base + '/mis/student/es/elective.do'
@@ -110,8 +111,13 @@ function createAutopilot({ portal, selection, vault, send, onMark, onMarkValue, 
     return false
   }
 
-  function listed() {
-    return (async () => (await selection.inspect(null)).status === 'list')()
+  async function listed() {
+    const result = await selection.inspect(null)
+    if (result.status !== 'list') return false
+    if (config && !running && result.hints) {
+      log(`已预读 ${result.rows.length} 个班次：${result.hints.forms} 个 select.do 表单，${result.hints.fields} 个行内选课标识。`)
+    }
+    return true
   }
 
   // A cached home page can still redirect to login on the first protected request.
@@ -260,16 +266,29 @@ function createAutopilot({ portal, selection, vault, send, onMark, onMarkValue, 
     const results = []
     for (let offset = 0; offset < entries.length && config === snapshot; offset += BATCH_SIZE) {
       const batch = entries.slice(offset, offset + BATCH_SIZE)
+      const mainOnly = []
+      const buttons = new Map(pages.map(page => [page, []]))
       const issued = []
-      let cursor = 0
-      await Promise.all(pages.map(async page => {
-        while (cursor < batch.length && config === snapshot) {
-          const entry = batch[cursor++]
+      async function dispatch(page, waiting) {
+        while (waiting.length && config === snapshot) {
+          const entry = waiting.shift()
           const c = entry.course
           const found = await page.inspect({ code:c.code, section:c.section, title:c.title, misId:c.misId })
           if (config !== snapshot) return
           if (found.status !== 'ready') {
+            // A spare can show a different category. Recheck on the visible
+            // page only if the row was never found and no request was started.
+            if (page !== pages[0] && waiting === batch && ['missing','category','inactive'].includes(found.status)) {
+              mainOnly.push(entry)
+              continue
+            }
             log(`${c.code || c.title} ${c.section || ''}：无法定位（${found.status}），跳过该组。`)
+            continue
+          }
+          // A click may own the page for an entire confirmation dialog. Send
+          // all independent forms first, then re-locate on the original page.
+          if (waiting !== buttons.get(page) && found.canPost === false) {
+            buttons.get(page).push(entry)
             continue
           }
           if (!journal(marks, c.id, 'pending')) throw Error('无法保存待核验记录。')
@@ -279,7 +298,10 @@ function createAutopilot({ portal, selection, vault, send, onMark, onMarkValue, 
           issued.push(response.then(first => ({ entry, found, page, first })))
           await Promise.race([posted, response])
         }
-      }))
+      }
+      await Promise.all(pages.map(page => dispatch(page, batch)))
+      if (mainOnly.length) await dispatch(pages[0], mainOnly)
+      await Promise.all(pages.map(page => dispatch(page, buttons.get(page))))
       results.push(...await Promise.all(issued))
     }
     return results
@@ -384,6 +406,7 @@ function createAutopilot({ portal, selection, vault, send, onMark, onMarkValue, 
       ' 开始，开选前 1 分钟准备 MIS 选课页。')
     const pages = []
     let syncing = false
+    let checked = false
     const calibrate = () => {
       if (syncing || !syncClock) return
       syncing = true
@@ -401,9 +424,14 @@ function createAutopilot({ portal, selection, vault, send, onMark, onMarkValue, 
         log('正在检查登录状态并准备选课页。')
         preparation = warm(next, pages)
         calibrate()
+      } else if (preparation && !checked && left <= RECHECK) {
+        // A category may have been expanded since login. Only inspect the
+        // existing document; the deadline never waits on another navigation.
+        checked = true
+        if (portal.atElective?.()) void listed()
       }
-      // Wake at both boundaries, even for schedules that aren't a multiple of 30 seconds.
-      timer = setTimeout(tick, Math.min(left > PREPARE ? left - PREPARE : left, 30_000))
+      const boundary = left > PREPARE ? PREPARE : left > RECHECK ? RECHECK : 0
+      timer = setTimeout(tick, Math.min(left - boundary, 30_000))
     }
     calibrate()
     tick()

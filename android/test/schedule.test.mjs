@@ -12,7 +12,7 @@ function scenario(answers, actual, plan = [['A1','A2'],['B1'],['C1']], initial =
   page.desktop = {
     async inspect(target) {
       lookups.push(target)
-      return {status:'ready',ticket:target.code+target.section+'-'+lookups.length}
+      return {status:'ready',canPost:!answers[target.code+target.section][0].button,ticket:target.code+target.section+'-'+lookups.length}
     },
     async submit(ticket) {
       const id = ticket.split('-')[0]
@@ -96,8 +96,15 @@ test('throttling stops further work, including a queued retry',async()=>{
   assert.equal(run.stats().reads,0)
 })
 
+test('a leading dialog cannot delay unrelated direct forms',async()=>{
+  const run = scenario({A1:[{result:'pending',button:true}],B1:[{result:'chosen',delay:20}],C1:[{result:'pending'}]})
+  await run.result
+  assert.deepEqual(run.sent,['B1','C1','A1'])
+  assert.ok(run.events.indexOf('start A1')<run.events.indexOf('end B1'))
+})
+
 test('a web dialog retains the only highlight; stopping cancels unsent groups',async()=>{
-  const run = scenario({A1:[{result:'full',button:true,delay:20}]})
+  const run = scenario({A1:[{result:'full',button:true,delay:20}],B1:[{result:'chosen',button:true}]},undefined,[['A1'],['B1']])
   await new Promise(resolve=>setTimeout(resolve,5))
   run.stop()
   await run.result

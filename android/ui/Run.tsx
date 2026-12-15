@@ -56,7 +56,7 @@ export function Setup({ workspace, reminder, start, clockText, syncing, sync, on
   }
   return <section className="panel pad stack auto">
     <h2><Clock/>定时选课</h2>
-    <p>开选前 1 分钟准备 MIS 选课页。请保持前台并展开课程类别。到点并行提交首选，每批最多 6 门。整轮结束后，仅明确满员的课程进入下一顺位。</p>
+    <p>请保持前台并展开课程类别。开选前 1 分钟准备 MIS 并预读班次，最后 3 秒复查页面。到点并行提交首选，每批最多 6 门。整轮结束后，仅明确满员的课程进入下一顺位。</p>
     <div className="cred">
       <div className="row between">
         <strong><KeyRound/>{vault?.account || (vault?.locked ? '密钥不可用' : '手动登录')}</strong>

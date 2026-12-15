@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
+import { parseCourses } from '../src/import.ts'
 const exe = process.argv[2]
 const profile = await mkdtemp(path.join(tmpdir(),'bnbu-check-'))
 await mkdir('artifacts',{recursive:true})
@@ -442,43 +443,51 @@ try {
       <tr><th>Course Code</th><th>Course Name</th><th>Section</th><th>Action</th></tr>
       <tr><td>DEMO01</td><td>First</td><td>001</td><td><input type=hidden id="081_type" value="A+B"><button onclick="hits++">Select</button></td></tr>
       <tr><td>DEMO02</td><td>Second</td><td>002</td><td><form method=post action="/mis/student/es/select.do">
-      <input type=hidden name=id value="082"><input type=hidden name=electiveTypeId value="C">
+      <input type=hidden name=id value="082"><input type=hidden name=electiveTypeId value="C+A">
       <input type=hidden name=semester value="fall"><button type=submit onclick="hits++;return false">Select</button></form></td></tr>
       <tr><td>DEMO03</td><td>Third</td><td>003</td><td><button onclick="hits++">Select</button></td></tr>
-      <tr><td>DEMO01</td><td>First</td><td>004</td><td><input type=hidden id="084_type" value="D"><button onclick="hits++">Select</button></td></tr>
+      <tr><td>DEMO01</td><td>First</td><td>004</td><td><input type=hidden id="084_type" name="electiveTypeId" value="D+A"><button onclick="hits++">Select</button></td></tr>
       </table><script>window.hits=0</script>`
   })
   await click('我的方案')
   const at = Date.now()+4200
-  await page.evaluate(async at=>{
+  const legacyPrimary = parseCourses('courseId,electiveTypeId,courseName\n081,081_type,First (001)').courses[0]
+  await page.evaluate(async ({at,legacyPrimary})=>{
     window.events=[]
     window.desktop.auto.observe(e=>window.events.push(e))
     const courses = [1,2,3].map(n=>({id:'demo-test-'+n,code:'DEMO0'+n,section:'00'+n,title:'Test',misId:''}))
+    courses[0] = legacyPrimary
     const plan = courses.map(c=>[c.id])
-    courses.push({...courses[0],id:'demo-backup',section:'004'})
+    courses.push({...courses[0],id:'demo-backup',section:'004',misId:'084'})
     plan[0].push('demo-backup')
     await window.desktop.auto.arm({at,login:true,autoConfirm:false,pages:2,race:{enabled:false},
       space:{courses,plan},marks:{}})
-  },at)
+  },{at,legacyPrimary})
   await page.waitForFunction(()=>window.events.some(e=>e.line?.includes('选课页准备完成')))
   assert.ok(Date.now()<at)
+  assert.ok(await page.evaluate(()=>window.events.some(e=>e.line?.includes('已预读 4 个班次'))))
+  const isolated = code => app.evaluate(({BrowserWindow},code)=>BrowserWindow.getAllWindows()[0]
+    .contentView.children[0].webContents.executeJavaScriptInIsolatedWorld(1008,[{code}]),code)
+  assert.equal(await isolated('globalThis.readyList=globalThis.__bnbuCatalog; readyList.rows.length'),4)
+  await site("document.body.insertAdjacentHTML('afterbegin','<span id=clock>3</span>');document.querySelector('#clock').textContent='2';true")
   assert.deepEqual(await app.evaluate(()=>[globalThis.directPosts.length,globalThis.loginPosts.length]),[0,9])
   await page.waitForFunction(()=>window.events.some(e=>e.phase==='idle'),null,{timeout:12000})
   const direct = await app.evaluate(()=>globalThis.directPosts)
   assert.deepEqual(direct.map(([,method,body])=>[method,body]).sort(),[
-    ['POST','id=081&electiveTypeId=A%2BB'],['POST','id=082&electiveTypeId=C&semester=fall'],
-    ['POST','id=084&electiveTypeId=D'],
-  ])
+    ['POST','electiveTypeId=081_type&id=081'],['POST','id=082&electiveTypeId=C%2BA&semester=fall'],
+    ['POST','electiveTypeId=D%2BA&id=084'],
+  ].sort())
   const order = await app.evaluate(()=>globalThis.directEvents)
   assert.deepEqual(order.slice(0,2).sort(),['start 081','start 082'])
   assert.deepEqual(order.slice(2),['end 081','end 082','start 084','end 084'])
+  assert.ok(await isolated('globalThis.readyList===globalThis.__bnbuCatalog'),'one index from preparation through the backup')
   assert.ok(await page.evaluate(()=>window.events.some(e=>e.line?.includes('2 个页面并行处理'))))
   assert.ok(direct.every(([t])=>t>=at),'no early submission')
   const hits = await app.evaluate(({webContents})=>Promise.all(webContents.getAllWebContents()
     .filter(w=>w.getURL().endsWith('/elective.do')).map(w=>w.executeJavaScript('window.hits'))))
   assert.deepEqual(hits.sort(),[0,1],'only the class without form data falls back to a page click')
   assert.deepEqual(await app.evaluate(()=>[globalThis.listLoads,globalThis.loginPosts.length]),[2,9])
-  console.log('PASS: timed preparation, overlapping select.do primaries, backup waits for all replies, unknown held, button fallback once')
+  console.log('PASS: warm index reused; legacy CSV, named controls and native form match; primaries overlap before backup')
   assert.deepEqual(errors,[])
 } catch(e) {
   const page = await app.firstWindow()

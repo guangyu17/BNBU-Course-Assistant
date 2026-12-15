@@ -20,12 +20,12 @@ form{display:flex;flex-wrap:wrap;gap:4px}
   <table>
     <tr><th>Course Code</th><th>Course Title</th><th>Section</th><th>操作</th><th>Time</th></tr>
     <tr><td>TEST01</td><td>测试课程甲</td><td>001</td><td><input type="hidden" id="qa01_type" value="A+B"><button>选课</button></td><td>Mon 10:00-10:50</td></tr>
-    <tr><td>TEST01</td><td>测试课程甲</td><td>002</td><td><input type="hidden" id="qa02_type" value="A+B"><button>选课</button></td><td>Wed 10:00-10:50</td></tr>
+    <tr><td>TEST01</td><td>测试课程甲</td><td>002</td><td><input type="hidden" id="qa02_type" name="electiveTypeId" value="A+B"><button>选课</button></td><td>Wed 10:00-10:50</td></tr>
     <tr><td>TEST02</td><td>测试课程乙</td><td>003</td><td><form action="/mis/student/es/select.do" method="post">
       <input type="hidden" name="id" value="qa03"><input type="hidden" name="electiveTypeId" value="B"><button>选课</button>
     </form></td><td>Fri 15:00-17:50</td></tr>
     <tr><td>TEST03</td><td>测试课程丙</td><td>004</td><td><input type="hidden" id="qa04_type" value="C"><button>选课</button></td><td>Mon 11:00-11:50</td></tr>
-    <tr><td>TEST04</td><td>测试课程丁</td><td>005</td><td><input type="hidden" id="qa05_type" value="D"><button>选课</button></td><td>Tue 12:00-12:50</td></tr>
+    <tr><td>TEST04</td><td>测试课程丁</td><td>005</td><td><input type="hidden" id="qa05_type"><button>选课</button></td><td>Tue 12:00-12:50</td></tr>
     <tr><td>TEST05</td><td>测试课程戊</td><td>006</td><td><input type="hidden" id="qa06_type" value="E"><button>选课</button></td><td>Wed 13:00-13:50</td></tr>
   </table>
   <div role="status" id="answer"></div>
@@ -50,9 +50,9 @@ window.fetch = async (url, options) => {
   requests.push(options.body)
   const order = requests.join('|')
   const second = 'id=qa03&electiveTypeId=B'
-  const backup = 'id=qa02&electiveTypeId=A%2BB'
-  const primaries = ['id=qa01&electiveTypeId=A%2BB',second,'id=qa04&electiveTypeId=C',
-    'id=qa05&electiveTypeId=D','id=qa06&electiveTypeId=E']
+  const backup = 'electiveTypeId=A%2BB&id=qa02'
+  const primaries = ['electiveTypeId=qa01_type&id=qa01',second,'electiveTypeId=qa04_type&id=qa04',
+    'electiveTypeId=qa05_type&id=qa05','electiveTypeId=qa06_type&id=qa06']
   const index = requests.length-1
   if (options.body === primaries[index]) {
     if (requests.length === primaries.length) releaseAll()
@@ -78,7 +78,9 @@ window.fetch = async (url, options) => {
 }
 function show(){
   form.remove()
-  list.hidden = false
+  // The elective list arrives after the initial read, like a manually expanded category.
+  if (location.pathname.endsWith('/elective.do')) setTimeout(()=>{list.hidden=false},1000)
+  else list.hidden = false
 }
 form.onsubmit = event => {
   event.preventDefault()

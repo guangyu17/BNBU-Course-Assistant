@@ -6,9 +6,9 @@ export type TimetableReply = { status: 'ok'; term: string; courses: TimetableCou
   { status: 'login' | 'unrecognized' | 'network' | 'busy' }
 export type PortalState = { site: Site; host: string; loading: boolean; back: boolean; forward: boolean; error: string; loginPage?: boolean; electivePage?: boolean }
 export type Info = Pick<Course, 'code' | 'section' | 'title' | 'misId'>
-export type Ready = { status: 'ready'; info: Info; native: boolean; ticket: string }
+export type Ready = { status: 'ready'; info: Info; native: boolean; ticket: string; canPost: boolean }
 export type Issue = 'held' | 'busy' | 'inactive' | 'changed' | 'invalid' | 'ambiguous' | 'missing' | 'blocked' | 'category'
-type Inspection = Ready | { status: 'list'; rows: Info[] } | { status: Issue }
+type Inspection = Ready | { status: 'list'; rows: Info[]; hints: {forms: number; fields: number} } | { status: Issue }
 
 export type VaultStatus = { available: boolean; account: string; locked: boolean }
 // How a run repeats a class once the school page says it is full.

@@ -79,7 +79,7 @@ export function AutomationPanel({ space, marks, config, save, reminder, now, pha
       </span>
     </div>
     <p className="muted">
-      开选前 1 分钟准备 MIS 选课页，到点优先通过 select.do 并行提交首选，每批最多 6 门。
+      开选前 1 分钟登录并预读已展开的课程，最后 3 秒复查页面。到点优先通过 select.do 并行提交首选，每批最多 6 门。
       {config.race.enabled && `满员班次最多尝试 ${config.race.rounds} 轮。`}
       整轮结束后，仅明确满员的课程进入下一顺位。
     </p>

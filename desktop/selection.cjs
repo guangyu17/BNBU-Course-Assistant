@@ -184,54 +184,118 @@ function schoolPage(op, args) {
     return fail('waiting')
   }
   if (dialogs.length || docs.some(doc => all(doc, 'input[type=password]').length)) return fail('blocked')
-  const codeHeader = /^(COURSECODE|SUBJECTCODE|COURSEID|COURSENO|课程编号|课程代码|课程号|课号)$/
-  const sectionHeader = /^(CLASS|CLASSNO|CLASSCODE|SECTION|SECTIONNO|SESSION|SESSIONNO|GROUP|教学班|班别|班级|班号|班次|组别)$/
-  const titleHeader = /^(COURSENAME|COURSETITLE|TITLE|课程名称|课程名|科目名称)$/
-  const rows = []
-  for (const doc of docs) {
-    for (const table of all(doc, 'table')) {
-      let columns
-      for (const row of table.rows) {
-        if (row.cells.length < 2 || !visible(row)) continue
-        const cells = Array.from(row.cells)
-        const text = cells.map(c => visible(c) ? c.innerText.trim() : '')
-        const names = text.map(s => clean(s).replace(/[.#:]/g, ''))
-        if (names.some(s => codeHeader.test(s))) {
-          columns = { code: names.findIndex(s => codeHeader.test(s)), section: names.findIndex(s => sectionHeader.test(s)),
-            title: names.findIndex(s => titleHeader.test(s)), length: cells.length }
-          continue
+  const endpoint = origin + '/mis/student/es/select.do'
+  const classKey = info => JSON.stringify([clean(info.code),clean(info.section)])
+  function inlineBody(type, id) {
+    if (!id || !type || type.disabled || type.id !== id + '_type') return ''
+    // Old courseList.csv stores the DOM id (e.g. 081_type). A named
+    // electiveTypeId control, in contrast, supplies its own submitted value.
+    const electiveTypeId = type.name === 'electiveTypeId' ? type.value : type.id
+    return electiveTypeId ? new URLSearchParams({ electiveTypeId, id }).toString() : ''
+  }
+
+  // Clocks and notices outside a course table can change every second.
+  function changesList(change) {
+    const el = change.target.nodeType === 1 ? change.target : change.target.parentElement
+    if (el?.closest('table')) return true
+    if (change.type === 'attributes') return !!el.querySelector('table')
+    if (change.type === 'characterData') return false
+    return [...change.addedNodes,...change.removedNodes].some(node =>
+      node.nodeType === 1 && (node.matches('table') || node.querySelector('table')))
+  }
+
+  // A read before opening indexes visible classes and prepares the legacy
+  // fields in this document only. A changed list is rebuilt from the DOM.
+  function indexRows() {
+    const byId = new Map(), byClass = new Map()
+    const hints = { forms: 0, fields: 0 }
+    const codeHeader = /^(COURSECODE|SUBJECTCODE|COURSEID|COURSENO|课程编号|课程代码|课程号|课号)$/
+    const sectionHeader = /^(CLASS|CLASSNO|CLASSCODE|SECTION|SECTIONNO|SESSION|SESSIONNO|GROUP|教学班|班别|班级|班号|班次|组别)$/
+    const titleHeader = /^(COURSENAME|COURSETITLE|TITLE|课程名称|课程名|科目名称)$/
+    const rows = []
+    for (const doc of docs) {
+      for (const table of all(doc, 'table')) {
+        let columns
+        for (const row of table.rows) {
+          if (row.cells.length < 2 || !visible(row)) continue
+          const cells = Array.from(row.cells)
+          const text = cells.map(c => visible(c) ? c.innerText.trim() : '')
+          const names = text.map(s => clean(s).replace(/[.#:]/g, ''))
+          if (names.some(s => codeHeader.test(s))) {
+            columns = { code: names.findIndex(s => codeHeader.test(s)), section: names.findIndex(s => sectionHeader.test(s)),
+              title: names.findIndex(s => titleHeader.test(s)), length: cells.length }
+            continue
+          }
+          // Legacy courseList: the DOM id (not the hidden field value) is distinct from the visible code.
+          const legacy = Array.from(row.querySelectorAll('input[type="hidden"][id$="_type"]')).filter(el => el.closest('tr') === row)
+          if (legacy.length > 1 || (!legacy.length && (!columns || columns.length !== cells.length))) continue
+          const misId = legacy[0]?.id.slice(0, -5) ?? ''
+          if (misId && !/^[A-Za-z0-9_-]{1,72}$/.test(misId)) continue
+          const code = text[columns?.code ?? 0] || ''
+          let title = text[columns && columns.title >= 0 ? columns.title : 1] || ''
+          let section = columns && columns.section >= 0 ? text[columns.section] || '' : ''
+          const suffix = title.match(/\s*[(（]([A-Za-z]?\d{2,6}[A-Za-z]?)[）)]\s*$/)
+          if (suffix && !section) {
+            section = suffix[1]
+            title = title.slice(0, suffix.index).trim()
+          }
+          if ((!misId && (!code || !section)) || code.length > 72 || title.length > 180 || section.length > 60) continue
+          const info = { code, title: title || code, section, misId }
+          const type = legacy[0]
+          const inline = inlineBody(type, misId)
+          const entry = { row, info, type, inline }
+          rows.push(entry)
+          const key = classKey(info)
+          if (!byClass.has(key)) byClass.set(key, [])
+          byClass.get(key).push(entry)
+          if (misId) {
+            if (!byId.has(misId)) byId.set(misId, [])
+            byId.get(misId).push(entry)
+            if (inline) hints.fields++
+          }
+          if (Array.from(row.querySelectorAll('form')).some(f => f.action === endpoint && f.method === 'post')) hints.forms++
         }
-        // Legacy courseList: the DOM id (not the hidden field value) is distinct from the visible code.
-        const legacy = Array.from(row.querySelectorAll('input[type="hidden"][id$="_type"]')).filter(el => el.closest('tr') === row)
-        if (legacy.length > 1 || (!legacy.length && (!columns || columns.length !== cells.length))) continue
-        const misId = legacy[0]?.id.slice(0, -5) ?? ''
-        if (misId && !/^[A-Za-z0-9_-]{1,72}$/.test(misId)) continue
-        const code = text[columns?.code ?? 0] || ''
-        let title = text[columns && columns.title >= 0 ? columns.title : 1] || ''
-        let section = columns && columns.section >= 0 ? text[columns.section] || '' : ''
-        const suffix = title.match(/\s*[(（]([A-Za-z]?\d{2,6}[A-Za-z]?)[）)]\s*$/)
-        if (suffix && !section) {
-          section = suffix[1]
-          title = title.slice(0, suffix.index).trim()
-        }
-        if ((!misId && (!code || !section)) || code.length > 72 || title.length > 180 || section.length > 60) continue
-        rows.push({ row, info: { code, title: title || code, section, misId } })
       }
     }
+    const index = { docs, href: location.href, rows, byId, byClass, hints }
+    if (rows.length) {
+      const observer = new MutationObserver(records => {
+        if (!records.some(changesList)) return
+        observer.disconnect()
+        if (globalThis.__bnbuCatalog === index) delete globalThis.__bnbuCatalog
+      })
+      for (const doc of docs) observer.observe(doc, {
+        subtree:true, childList:true, characterData:true, attributes:true,
+        attributeFilter:['id','value','name','type','disabled','hidden','aria-hidden','style','class','inert','rowspan','colspan'],
+      })
+      index.observer = observer
+      globalThis.__bnbuCatalog = index
+    }
+    return index
   }
+  let index = globalThis.__bnbuCatalog
+  if (index && (index.href !== location.href || index.docs.length !== docs.length ||
+      docs.some((doc,i) => index.docs[i] !== doc) || index.observer.takeRecords().some(changesList))) {
+    index.observer.disconnect()
+    delete globalThis.__bnbuCatalog
+    index = null
+  }
+  index ??= indexRows()
+  const { rows, byId, byClass, hints } = index
   if (op === 'read') {
     if (!rows.length) return fail(docs.some(d => all(d, 'a[title*="Select Course" i]').length) ? 'category' : 'missing')
-    return { status: 'list', rows: rows.slice(0, 500).map(r => r.info) }
+    return { status: 'list', rows: rows.slice(0, 500).map(r => r.info), hints }
   }
   const target = args.course
-  const matches = rows.filter(({ info }) =>
-    (!target.misId || target.misId === info.misId) &&
+  const candidates = target.misId ? byId.get(target.misId) : byClass.get(classKey(target))
+  const matches = (candidates ?? []).filter(({ info, row }) =>
+    row.isConnected && visible(row) &&
     (!target.code || clean(target.code) === clean(info.code)) &&
     (!target.section || clean(target.section) === clean(info.section)) &&
     (target.code && target.section || target.misId && clean(target.title) === clean(info.title)))
   if (!matches.length) return fail('missing')
   if (matches.length !== 1) return fail('ambiguous')
-  const { row, info } = matches[0]
+  const { row, info, type, inline } = matches[0]
   if (!info.code || !info.section) return fail('invalid')
   const actions = all(row, controls).filter(el => el.closest('tr') === row &&
     /^(ADD|ADDCOURSE|ENROLL|ENROL|SELECT|SELECTCOURSE|REGISTER|选择|选课|选修|加选|加入|選課|選擇)$/.test(label(el)))
@@ -241,6 +305,12 @@ function schoolPage(op, args) {
   const native = button.type === 'submit' && !!form
   if (form?.querySelector('input[type="checkbox"]:checked,input[type="radio"]:checked') ||
       (native && rows.some(r => r.row !== row && form.contains(r.row)))) return fail('blocked')
+  const nativePost = native &&
+    (button.hasAttribute('formaction') ? button.formAction : form.action) === endpoint &&
+    (button.hasAttribute('formmethod') ? button.formMethod : form.method) === 'post' &&
+    form.enctype === 'application/x-www-form-urlencoded' &&
+    !form.querySelector('input[type=file],input[type=password]') &&
+    ['id','electiveTypeId'].every(name => Array.from(form.elements).some(el => el.name === name && el.value && !el.disabled))
   const controlKey = JSON.stringify([info, button.href, button.name, button.getAttribute('value'),
     native && Array.from(form.elements).filter(el=>el.name === 'id' || el.name === 'electiveTypeId').map(el=>[el.name,el.value]),
     button.getAttribute('onclick'), button.formAction, form?.action, form?.method, button.formMethod])
@@ -248,7 +318,7 @@ function schoolPage(op, args) {
     state?.guard.abort()
     const guard = new AbortController()
     globalThis.__bnbuSelection = { ticket: args.ticket, row, button, doc: row.ownerDocument, text: row.innerText,
-      typeValue: row.querySelector('input[type=hidden][id$="_type"]')?.value,
+      typeValue: type?.value, inline,
       code: clean(info.code), section: clean(info.section), phase: 'ready', native, controlKey, guard }
     const prepared = globalThis.__bnbuSelection
     // Direct interaction in the school page cancels the prepared action, including a pending confirmation.
@@ -262,30 +332,28 @@ function schoolPage(op, args) {
     button.scrollIntoView({ block: 'center', inline: 'nearest' })
     row.animate([{ outline: '3px solid #245af2', backgroundColor: '#e2edff' }, { outline: '2px solid #245af2' }],
       { duration: 5000, easing: 'ease-out' })
-    return { status: 'ready', info, native }
+    return { status: 'ready', info, native, canPost: native ? nativePost : !!inline }
   }
   if ((op !== 'submit' && op !== 'direct') || state?.ticket !== args.ticket || state.phase !== 'ready' || state.native !== native ||
       state.row !== row || state.button !== button || state.text !== row.innerText ||
       state.controlKey !== controlKey || !exposed(button)) return fail('changed')
   if (op === 'direct') {
     // Only the matched, enabled row can supply the IDs. The plan is never a request body.
-    const endpoint = origin + '/mis/student/es/select.do'
-    const type = row.querySelector('input[type=hidden][id$="_type"]')
-    if (type?.value !== state.typeValue) return fail('changed')
+    if (type?.value !== state.typeValue || inline !== state.inline) return fail('changed')
     let fields
     if (native) {
-      const action = button.hasAttribute('formaction') ? button.formAction : form.action
-      const method = button.hasAttribute('formmethod') ? button.formMethod : form.method
-      if (action !== endpoint || method !== 'post' || form.enctype !== 'application/x-www-form-urlencoded' ||
-          form.querySelector('input[type=file],input[type=password]')) return fail('fallback')
+      if (!nativePost) return fail('fallback')
       fields = new URLSearchParams(new FormData(form))
       if (button.name) fields.append(button.name, button.value)
-    } else if (info.misId && type?.value && !type.disabled && type.id === info.misId + '_type') {
-      fields = new URLSearchParams({id: info.misId, electiveTypeId: type.value})
+    } else if (inline) {
+      if (inline !== inlineBody(type, info.misId)) return fail('changed')
+      state.phase = 'posting'
+      return { status:'form', url:endpoint, body:inline }
     } else return fail('fallback')
     if (!fields.get('id') || !fields.get('electiveTypeId')) return fail('fallback')
     if (fields.getAll('id').length !== 1 || fields.getAll('electiveTypeId').length !== 1 ||
-        (info.misId && fields.get('id') !== info.misId) || (type?.value && fields.get('electiveTypeId') !== type.value))
+        (info.misId && fields.get('id') !== info.misId) ||
+        (type?.name === 'electiveTypeId' && fields.get('electiveTypeId') !== type.value))
       return fail('changed')
     state.phase = 'posting'
     return { status:'form', url:endpoint, body:fields.toString() }
